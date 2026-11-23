@@ -48,17 +48,17 @@ tryIcon(document.querySelector('[data-icon="mytime"]'), 'assets/apps/mytime.png'
    calendar icon. Painted from storyNow() so it reflects the GM's clock,
    and repainted if the clock changes while the home screen is open. */
 const DOW = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
+const MON = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
 function paintCalIcon() {
   const g = document.getElementById('calGlyph');
   if (!g) return;
   const d = storyNow();
-  // Split-flap readout: the weekday on an amber LED strip between two
-  // rivets, the date on two flip tiles (always two, so the 7th is 07).
-  const dd = String(d.getDate()).padStart(2, '0');
+  // A tear-off calendar page: weekday on the band, the date big below,
+  // and the month small underneath.
   g.innerHTML = `
-    <span class="cal-r-led"><i></i><b>${DOW[d.getDay()]}</b><i></i></span>
-    <span class="cal-r-flaps"><span class="cal-r-flap">${dd[0]}</span><span class="cal-r-flap">${dd[1]}</span></span>
-    <span class="cal-r-grille"></span>`;
+    <span class="cal-p-head"><i></i><b>${DOW[d.getDay()]}</b><i></i></span>
+    <span class="cal-p-day">${d.getDate()}</span>
+    <span class="cal-p-month">${MON[d.getMonth()]}</span>`;
 }
 paintCalIcon();
 // If the GM changes the clock elsewhere, keep the icon honest.
