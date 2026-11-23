@@ -188,7 +188,7 @@ async function startPage(search) {
       ${p.status !== 'live' ? '<span class="nn-tag draft">Draft</span>' : p.listed ? '' : '<span class="nn-tag">Unlisted</span>'}</button>`;
   return `<div class="nn">
     <section class="nn-card">
-      <div class="nn-brand"><h1>Neo<span>Net</span></h1><small>The city’s web</small></div>
+      <div class="nn-brand"><h1>NeoNet</h1></div>
       <form class="nn-search" id="nnSearch"><input id="nnQ" value="${esc(search)}" placeholder="Search pages, or type an address" autocomplete="off">
         <button class="btn btn-primary">Go</button></form>
     </section>
