@@ -574,3 +574,5 @@ html.calm .cf { transition: none; }
 .fa-form input.mono { font-family: var(--font-mono, monospace); font-size: 13px; }
 .fa-row > .field { min-width: 84px; }
 .fa-form .rt-bar { margin-bottom: 6px; }
+.br-glyph.has-art::before { display: none; }
+.app-glyph.br-glyph.has-art { background-size: cover; background-position: center; }
