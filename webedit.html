@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page editor</title>
+<meta name="theme-color" content="#0B0E14">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/neo.css">
+<link rel="stylesheet" href="css/edge.css">
+<link rel="stylesheet" href="css/web.css">
+<link rel="stylesheet" href="css/webedit.css">
+<script src="js/theme-boot.js"></script>
+</head>
+<body class="gated we-body">
+  <div id="gateNote" class="gate-note">
+    <span>Checking your session…</span>
+    <a href="index.html" class="gate-escape">Go to sign in</a>
+  </div>
+
+  <header class="we-top">
+    <a class="br-btn" href="home.html" title="Home">⌂</a>
+    <button class="we-pagebtn" id="wePageBtn" title="Switch page">
+      <b id="weTitle">No page open</b><small id="weAddr">Pick or make a page</small><i>▾</i>
+    </button>
+    <span class="we-status" id="weStatus" hidden></span>
+    <span class="grow"></span>
+    <button class="br-btn" id="weUndo" title="Undo (Ctrl+Z)">↶</button>
+    <button class="br-btn" id="weRedo" title="Redo (Ctrl+Shift+Z)">↷</button>
+    <span class="we-zoom">
+      <button class="br-btn" id="weZoomOut" title="Zoom out">−</button>
+      <button class="we-zoomval" id="weZoomVal" title="Fit to screen">100%</button>
+      <button class="br-btn" id="weZoomIn" title="Zoom in">+</button>
+    </span>
+    <button class="br-btn" id="weGrid" title="Snap to grid and guides">#</button>
+    <button class="btn btn-ghost btn-sm" id="wePreview">Preview</button>
+    <button class="btn btn-primary btn-sm" id="weSave">Save</button>
+  </header>
+
+  <div class="we-main">
+    <aside class="we-left" id="weLeft"></aside>
+    <section class="we-stage" id="weStage">
+      <div class="we-canvas" id="weCanvas"></div>
+    </section>
+    <aside class="we-right" id="weRight"></aside>
+  </div>
+
+  <div id="modalRoot"></div>
+<script type="module" src="js/webedit.js"></script>
+</body>
+</html>

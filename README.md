@@ -478,3 +478,25 @@ and open Neomail: their inbox and Sent show every email they're on,
 whether you picked them in From or typed their name, and the emails
 sent to them. Replies go out as them, under the same name and address.
 Your own GM Neomail still shows all of it as before.
+
+## City feed and the Browser
+
+Run `sql/city-web.sql`. It adds the pages, the feed, the weather and a
+picture folder (`web_media`).
+
+- **City feed:** on the home screen, swipe right (or left), or tap the small
+  tab on the left edge. As the GM, the bar at the top of the feed has
+  **＋ Story**, **＋ Ad** and **☀ Weather & alert**; the ⋯ on a card edits or
+  deletes it. Each card can go to everyone or to chosen players and groups,
+  and can wait until the story clock reaches a set time. The **GM Desk**
+  has the same buttons plus a list of every card.
+- **Browser app:** opens pages at made-up addresses like
+  `juniversity.edu/admissions`. Write `neo://juniversity.edu/admissions` in
+  a chat or an email and it becomes a link.
+- **Page editor** (`webedit.html`, GM only): drag boxes anywhere on a
+  phone-width page. Corners resize, the round handle rotates, and the right
+  panel has everything else. Start from a template (Bulletin, Event details,
+  News article, Shop, School page, Ad). Pages stay drafts, visible only to
+  you, until you switch them to **Live**.
+- Page text takes the usual marks plus `{{red|words}}` (also orange, teal,
+  lime, pink, navy…), `==highlight==` and `[[boxed words]]`.

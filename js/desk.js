@@ -229,6 +229,10 @@ const SETUP = [
     ['“No results” dead ends', 'queree-deadend.sql', [CHK('qr_results_kind_check', "'none'")]],
     ['AI overviews', 'queree-ai.sql', [CHK('qr_results_kind_check', "'ai'")]],
   ]],
+  ['City feed & Browser', [
+    ['Web pages, city feed, weather', 'city-web.sql', [T('web_pages'), T('city_feed'), T('city_days'), F('story_now')]],
+    ['Feed updates live', 'city-web.sql', [RT('city_feed')]],
+  ]],
   ['Discord', [
     ['Discord IDs', 'discord.sql', [C('profiles.discord_id')]],
     ['DMs for chat messages', 'webhook on messages', [HOOK('messages')]],
@@ -317,7 +321,54 @@ async function paintDiscord() {
     () => ['#dcTitle', '#dcText', '#dcImage', '#dcLink'].forEach(s => { $(s).value = ''; }));
 }
 
+/* ------------------------------------------------------------------ */
+/*  City feed + pages (js/feed-admin.js, webedit.html)                 */
+/* ------------------------------------------------------------------ */
+
+async function paintCity() {
+  const box = $('#cityDesk');
+  const [{ data: cards, error }, { data: pages }] = await Promise.all([
+    supa.from('city_feed').select('*').order('story_at', { ascending: false }).limit(30),
+    supa.from('web_pages').select('address, title, status').order('updated_at', { ascending: false }).limit(8),
+  ]);
+  const { storyNow: sn } = await import('./clock.js');
+  const state = c => c.status === 'draft' ? 'Draft' : c.publish_at && new Date(c.publish_at) > sn() ? 'Scheduled' : 'Live';
+  box.innerHTML = `
+    <div class="desk-discord">
+      <section class="desk-card dc-card">
+        <header><span class="desk-ic">📰</span><h3>Push to the feed</h3></header>
+        <div class="dc-row">
+          <button class="btn btn-sm btn-primary" data-cnew="story">＋ Story</button>
+          <button class="btn btn-sm btn-primary" data-cnew="ad">＋ Ad</button>
+          <button class="btn btn-sm btn-ghost" data-cday>☀ Weather & alert</button>
+          <a class="btn btn-sm btn-ghost" href="home.html#feed">Open the feed</a>
+        </div>
+      </section>
+      <section class="desk-card dc-card">
+        <header><span class="desk-ic">🌐</span><h3>Web pages</h3></header>
+        <div class="dc-row"><a class="btn btn-sm btn-primary" href="webedit.html?new=">＋ New page</a>
+          <a class="btn btn-sm btn-ghost" href="webedit.html">Page editor</a><a class="btn btn-sm btn-ghost" href="browser.html">Browser</a></div>
+        <p class="muted small">${(pages || []).map(p => `<a href="webedit.html?page=${encodeURIComponent(p.address)}">${esc(p.title || p.address)}</a>${p.status === 'live' ? '' : ' (draft)'}`).join(' · ') || 'No pages yet.'}</p>
+      </section>
+      <section class="desk-card dc-card dc-wide">
+        <header><span class="desk-ic">🗂</span><h3>Cards</h3></header>
+        ${error ? '<p class="muted small">Run <b>sql/city-web.sql</b> to switch the feed on.</p>' : (cards || []).length ? `<div class="fa-list">${cards.map(c => `
+          <div class="fa-item">${c.image_url ? `<img src="${esc(c.image_url)}" alt="">` : '<span class="fa-noimg"></span>'}
+            <span><b>${c.kind === 'ad' ? '📣 ' : ''}${c.pinned ? '📌 ' : ''}${esc(c.title)}</b>
+              <small>${esc(c.source || '')} · ${state(c)}${(c.target_users?.length || c.target_cats?.length) ? ' · chosen readers' : ''}</small></span>
+            <span class="fa-acts"><button class="btn btn-sm btn-ghost" data-cedit="${c.id}">Edit</button></span></div>`).join('')}</div>`
+          : '<p class="muted small">No cards yet.</p>'}
+      </section>
+    </div>`;
+  const fa = () => import('./feed-admin.js');
+  box.querySelectorAll('[data-cnew]').forEach(b => b.addEventListener('click', async () => (await fa()).openCardEditor({ kind: b.dataset.cnew, onDone: paintCity })));
+  box.querySelector('[data-cday]').addEventListener('click', async () => (await fa()).openDayEditor({ onDone: paintCity }));
+  box.querySelectorAll('[data-cedit]').forEach(b => b.addEventListener('click', async () =>
+    (await fa()).openCardEditor({ card: cards.find(c => c.id === b.dataset.cedit), onDone: paintCity })));
+}
+
 await loadNames();
+paintCity();
 paintDesk();
 paintDiscord();
 paintSetup();

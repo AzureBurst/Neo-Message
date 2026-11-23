@@ -10,6 +10,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 
 function inline(t) {
   return esc(t)
+    // neo://address links open a page in the Browser app.
+    .replace(/\[([^\]]+)\]\(neo:\/\/([a-z0-9./_~-]+)\)/gi, (_, l, a) => `<a href="browser.html?u=${a.toLowerCase()}" data-neo="${a.toLowerCase()}">${l}</a>`)
+    .replace(/(^|[\s(])neo:\/\/([a-z0-9._~-]+(?:\/[a-z0-9._~-]+)*)/gi, (_, p, a) => `${p}<a href="browser.html?u=${a.toLowerCase()}" data-neo="${a.toLowerCase()}">neo://${a}</a>`)
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
     .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>')
     // Marks may run over several lines (e.g. a whole signature in *…*).
@@ -86,8 +89,8 @@ function apply(el, key) {
       el.setSelectionRange(a + L.length, a + L.length + t.length);
     }
   } else if (f.link) {
-    const url = prompt('Link address', 'https://');
-    if (!url || !/^https?:\/\/\S+$/.test(url.trim())) return;
+    const url = prompt('Link address (https://… or a page like neo://juniversity.edu)', 'https://');
+    if (!url || !/^(https?:\/\/\S+|neo:\/\/[a-z0-9._~\/-]+)$/i.test(url.trim())) return;
     const t = sel || 'link';
     el.setRangeText(`[${t}](${url.trim()})`, a, z, 'end');
   } else if (f.line) {

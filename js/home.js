@@ -43,6 +43,7 @@ tryIcon(document.querySelector('[data-icon="flight"]'), 'assets/apps/flight.png'
 tryIcon(document.querySelector('[data-icon="queree"]'), 'assets/apps/queree.png');
 tryIcon(document.querySelector('[data-icon="journal"]'), 'assets/apps/journal.png');
 tryIcon(document.querySelector('[data-icon="mytime"]'), 'assets/apps/mytime.png');
+tryIcon(document.querySelector('[data-icon="browser"]'), 'assets/apps/browser.png');
 
 /* The calendar tile shows the current story date, like a real phone's
    calendar icon. Painted from storyNow() so it reflects the GM's clock,
@@ -178,7 +179,7 @@ else lock.remove();
 const reduceMotion = document.documentElement.classList.contains('calm');
 
 const TILE_FOR = { app: '#tileMessage', instagrat: '#tileGrat', calendar: '#tileCal',
-                   mail: '#tileMail', flight: '#tileFlight', queree: '#tileQueree', journal: '#tileJournal', mytime: '#tileMyTime' };
+                   mail: '#tileMail', flight: '#tileFlight', queree: '#tileQueree', journal: '#tileJournal', mytime: '#tileMyTime', browser: '#tileBrowser' };
 
 /** Builds an overlay sitting exactly over an app's icon, styled like it. */
 function makeOverlay(glyph, rect) {
@@ -311,3 +312,9 @@ $('#motionBtn').addEventListener('click', () => {
   try { calm ? localStorage.setItem('neo.motion', 'calm') : localStorage.removeItem('neo.motion'); } catch {}
   paintTheme();
 });
+
+/* ------------------------------------------------------------------ */
+/*  City feed: swipe in from the left (js/feed.js)                     */
+/* ------------------------------------------------------------------ */
+
+import('./feed.js').then(m => m.mountFeed(me)).catch(err => console.warn('feed', err));
