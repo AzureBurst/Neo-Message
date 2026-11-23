@@ -310,7 +310,9 @@ function jumpTo(id) {
 
 /** Message text with @mentions of chat members highlighted. */
 function bodyHtml(text, t) {
-  let h = esc(text);
+  // neo://address opens that page in the Browser app.
+  let h = esc(text).replace(/(^|[\s(])neo:\/\/([a-z0-9._~-]+(?:\/[a-z0-9._~-]+)*)/gi,
+    (_, p, a) => `${p}<a class="neo-link" href="browser.html?u=${a.toLowerCase()}">🌐 ${a}</a>`);
   if (!t?.is_group) return h;
   const names = t.memberIds.map(id => (id === me.id ? me : state.people.get(id))?.username).filter(Boolean)
     .sort((a, b) => b.length - a.length);

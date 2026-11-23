@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Browser</title>
+<meta name="theme-color" content="#08080A">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/neo.css">
+<link rel="stylesheet" href="css/edge.css">
+<link rel="stylesheet" href="css/web.css">
+<script src="js/theme-boot.js"></script>
+</head>
+<body class="gated br-page">
+  <div id="gateNote" class="gate-note">
+    <span>Checking your session…</span>
+    <a href="index.html" class="gate-escape">Go to sign in</a>
+  </div>
+
+  <div id="carrier"></div>
+
+  <header class="br-top">
+    <a class="br-btn" href="home.html" title="Home screen">⌂</a>
+    <button class="br-btn" id="brBack" title="Back" disabled>‹</button>
+    <button class="br-btn" id="brFwd" title="Forward" disabled>›</button>
+    <form class="br-addr" id="brForm" autocomplete="off">
+      <b>NEO://</b>
+      <input id="brAddr" spellcheck="false" autocapitalize="off" placeholder="Search or type an address" aria-label="Address">
+    </form>
+    <button class="br-btn" id="brStar" title="Bookmark this page">☆</button>
+    <button class="br-btn" id="brMore" title="More">⋯</button>
+  </header>
+
+  <main class="br-body" id="brBody">
+    <div class="br-progress" id="brProg"></div>
+  </main>
+
+  <div id="modalRoot"></div>
+<script type="module" src="js/browser.js"></script>
+</body>
+</html>
