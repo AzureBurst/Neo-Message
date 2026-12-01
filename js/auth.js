@@ -2,7 +2,9 @@
 //  NEO MESSAGE — sign in / sign up
 // =====================================================================
 
-import { supa, usernameToEmail, mountCarrier, $, esc, formatNumber } from './supa.js';
+import {
+  supa, usernameToEmail, mountCarrier, setCodeSignIn, inGame, $, esc, formatNumber
+} from './supa.js';
 import { SIGNUP_CODE } from './config.js';
 
 mountCarrier($('#carrier'));
@@ -19,6 +21,8 @@ const tabIn  = $('#tabIn');
 const tabUp  = $('#tabUp');
 const formIn = $('#formIn');
 const formUp = $('#formUp');
+const tabCode  = $('#tabCode');
+const formCode = $('#formCode');
 const alertBox = $('#alert');
 
 function say(msg, kind = 'error') {
@@ -28,25 +32,38 @@ function say(msg, kind = 'error') {
 }
 
 function showTab(which) {
-  const signup = which === 'up';
-  tabUp.classList.toggle('active', signup);
-  tabIn.classList.toggle('active', !signup);
-  tabUp.setAttribute('aria-selected', String(signup));
-  tabIn.setAttribute('aria-selected', String(!signup));
-  formUp.classList.toggle('hidden', !signup);
-  formIn.classList.toggle('hidden', signup);
+  for (const [name, tab, form] of [['in', tabIn, formIn], ['up', tabUp, formUp], ['code', tabCode, formCode]]) {
+    tab.classList.toggle('active', name === which);
+    tab.setAttribute('aria-selected', String(name === which));
+    form.classList.toggle('hidden', name !== which);
+  }
   say('');
 }
 
 tabIn.addEventListener('click', () => showTab('in'));
 tabUp.addEventListener('click', () => showTab('up'));
+tabCode.addEventListener('click', () => showTab('code'));
+
+// In the game the only way in is a code, so no password is typed there.
+if (inGame) {
+  showTab('code');
+  $('.tabs').classList.add('hidden');
+  formIn.remove();
+  formUp.remove();
+}
+
+try {
+  const why = sessionStorage.getItem('neo.signedOutWhy');
+  sessionStorage.removeItem('neo.signedOutWhy');
+  if (why) say(why, 'info');
+} catch {}
 
 
 /* ---------- number field: roll one, and tidy as you type ---------- */
 
-const numField = $('#upNum');
+const numField = formUp.querySelector('#upNum');
 
-$('#rollNum').addEventListener('click', () => {
+formUp.querySelector('#rollNum').addEventListener('click', () => {
   const line = String(Math.floor(Math.random() * 10000)).padStart(4, '0');
   const mid  = String(Math.floor(Math.random() * 900) + 100);
   numField.value = `(555) ${mid}-${line}`;
@@ -80,6 +97,41 @@ formIn.addEventListener('submit', async (e) => {
     btn.textContent = 'Sign in';
     return;
   }
+  setCodeSignIn(false);
+  location.replace('home.html');
+});
+
+
+/* ---------- sign in with a code ---------- */
+
+const codeField = $('#inCode');
+
+codeField.addEventListener('input', () => {
+  const c = codeField.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  codeField.value = c.match(/.{1,4}/g)?.join('-') || '';
+});
+
+formCode.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('#btnCode');
+  btn.disabled = true;
+  btn.textContent = 'Signing in…';
+  say('');
+
+  const fail = (msg) => {
+    say(msg);
+    btn.disabled = false;
+    btn.textContent = 'Sign in';
+  };
+
+  const { data, error } = await supa.functions.invoke('game-login', { body: { code: codeField.value } });
+  if (error) {
+    const detail = await error.context?.json?.().catch(() => null);
+    return fail(detail?.error || "Couldn't reach code sign-in. Try again in a moment.");
+  }
+  const { error: sErr } = await supa.auth.setSession(data);
+  if (sErr) return fail(sErr.message);
+  setCodeSignIn(true);
   location.replace('home.html');
 });
 
