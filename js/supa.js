@@ -35,7 +35,7 @@ if (SUPABASE_URL.startsWith('PASTE_')) {
 
 const VIEW_KEY = 'neo.viewas';
 const PREVIEW = { message: 'Preview only, so nothing was changed.', code: 'preview' };
-const READ_RPCS = new Set(['directory', 'npc_inbox']);
+const READ_RPCS = new Set(['directory', 'npc_inbox', 'bank_payees', 'bank_transfer_names']);
 {
   const m = location.hash.match(/viewas=([^&]+)(?:&u=([^&]*))?/);
   if (m) {

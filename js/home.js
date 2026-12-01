@@ -44,6 +44,7 @@ tryIcon(document.querySelector('[data-icon="queree"]'), 'assets/apps/queree.png'
 tryIcon(document.querySelector('[data-icon="journal"]'), 'assets/apps/journal.png');
 tryIcon(document.querySelector('[data-icon="mytime"]'), 'assets/apps/mytime.png');
 tryIcon(document.querySelector('[data-icon="browser"]'), 'assets/apps/browser.png');
+tryIcon(document.querySelector('[data-icon="bank"]'), 'assets/apps/bank.png');
 
 /* The calendar tile shows the current story date, like a real phone's
    calendar icon. Painted from storyNow() so it reflects the GM's clock,
@@ -88,6 +89,7 @@ function paintBadges(counts) {
   badge($('#quereeBadge'), counts.queree);
   badge($('#journalBadge'), counts.journal);
   badge($('#mytimeBadge'), counts.mytime);
+  badge($('#bankBadge'), counts.bank);
   const npcB = $('#npcBadge'); if (npcB) badge(npcB, counts.npc);
 }
 
@@ -179,7 +181,7 @@ else lock.remove();
 const reduceMotion = document.documentElement.classList.contains('calm');
 
 const TILE_FOR = { app: '#tileMessage', instagrat: '#tileGrat', calendar: '#tileCal',
-                   mail: '#tileMail', flight: '#tileFlight', queree: '#tileQueree', journal: '#tileJournal', mytime: '#tileMyTime', browser: '#tileBrowser' };
+                   mail: '#tileMail', flight: '#tileFlight', queree: '#tileQueree', journal: '#tileJournal', mytime: '#tileMyTime', browser: '#tileBrowser', bank: '#tileBank' };
 
 /** Builds an overlay sitting exactly over an app's icon, styled like it. */
 function makeOverlay(glyph, rect) {

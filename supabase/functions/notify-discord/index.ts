@@ -134,7 +134,7 @@ Deno.serve(async (req) => {
 const SKIP_APPS  = new Set(["messages"]);
 const SKIP_KINDS = new Set(["ig_like"]);
 const ICON: Record<string, string> = {
-  mail: "✉️", mytime: "🎲", flight: "🎓", calendar: "📅", instagrat: "📸",
+  mail: "✉️", mytime: "🎲", bank: "🏦", flight: "🎓", calendar: "📅", instagrat: "📸",
   journal: "📓", queree: "🔎", npc: "🎭",
 };
 

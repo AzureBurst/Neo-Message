@@ -1,0 +1,106 @@
+/* =====================================================================
+   BANK OF RYTON
+   ===================================================================== */
+
+.bk-page { --bank: #FFA7A7; --bank-d: #E23E68; }
+
+.bk-top {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+  max-width: 720px; margin: 0 auto; padding: 12px 14px 6px;
+}
+.bk-mark { width: 30px; height: auto; }
+.bk-word { font: 900 21px var(--font-ui); letter-spacing: -.02em; }
+.bk-tabs { display: flex; gap: 6px; margin-left: auto; }
+.bk-tab, .bk-pill {
+  border: 2.5px solid var(--outline); border-radius: 999px; background: #222; color: var(--muted);
+  font: 800 13px var(--font-ui); padding: 7px 13px; cursor: pointer; box-shadow: 0 0 0 1px #3C3C3C;
+}
+.bk-tab.is-on, .bk-pill.is-on { background: var(--sent); color: var(--on-sent); }
+
+.bk-main { max-width: 720px; margin: 0 auto; padding: 8px 14px 60px; }
+
+.bk-switch { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+
+/* ---------- the balance card, in the colours of the icon ---------- */
+.bk-card {
+  background: linear-gradient(215deg, #FFB8A4 0%, #F27A82 45%, #D8355F 100%);
+  color: #fff; border: 3px solid var(--outline); border-radius: var(--r-lg);
+  box-shadow: 0 0 0 1px #4A4A4A, 0 10px 26px rgba(0,0,0,.45);
+  padding: 16px 18px; position: relative; overflow: hidden;
+  text-shadow: 0 1px 3px rgba(110, 15, 45, .45);
+}
+.bk-card::after {                         /* the star, large and faint */
+  content: ''; position: absolute; right: -34px; top: -6px; width: 210px; height: 200px;
+  background: url('../assets/bank-mark.png') center / contain no-repeat;
+  opacity: .2; pointer-events: none;
+}
+.bk-card-top, .bk-holder { display: flex; justify-content: space-between; gap: 12px; position: relative; z-index: 1; }
+.bk-card-top { font-weight: 800; font-size: 13px; }
+.bk-state { font-weight: 700; }
+.bk-state.is-up::before {
+  content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--sent); border: 1.5px solid var(--outline); margin-right: 6px;
+}
+.bk-balance {
+  font: 900 clamp(36px, 11vw, 52px)/1.1 var(--font-ui); letter-spacing: -.03em;
+  margin: 18px 0 4px; position: relative; z-index: 1; overflow-wrap: anywhere;
+}
+.bk-avail { font-size: 13px; font-weight: 700; position: relative; z-index: 1; }
+.bk-holder { margin-top: 16px; font-size: 14px; font-weight: 800; }
+
+.bk-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 4px; }
+
+.bk-h { font-size: 17px; margin: 22px 0 10px; }
+.bk-note { color: var(--muted); font-size: 13px; margin: -4px 0 10px; }
+.bk-day { color: var(--muted); font: 800 11px var(--font-ui); letter-spacing: .08em; text-transform: uppercase; margin: 14px 2px 6px; }
+
+.bk-list {
+  background: var(--panel); border: 3px solid var(--outline); border-radius: var(--r);
+  box-shadow: 0 0 0 1px #3C3C3C; overflow: hidden;
+}
+.bk-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 14px;
+  border: 0; border-top: 2px dashed #333; background: transparent; color: var(--text);
+  font: inherit; text-align: left;
+}
+.bk-row:first-child { border-top: 0; }
+button.bk-row { cursor: pointer; }
+button.bk-row:hover { background: #262626; }
+.bk-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+button.bk-row-main { border: 0; background: none; color: inherit; font: inherit; text-align: left; padding: 0; cursor: pointer; }
+.bk-row-main span, .bk-row-side span { color: var(--muted); font-size: 12.5px; }
+.bk-row-main span.is-up { color: var(--sent); }
+.bk-row-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; }
+.bk-row-side b.is-in { color: var(--sent); }
+.bk-row-side b.is-out { color: #FF8A96; }
+.bk-row.is-failed b { color: #FF8A96; }
+.bk-link { border: 0; background: none; color: var(--sent); font: 800 12.5px var(--font-ui); cursor: pointer; padding: 2px 0; }
+.bk-back { font-size: 14px; margin: 0 0 10px; }
+
+.bk-acc select { max-width: 40%; padding: 7px 8px; color: var(--text); }
+.bk-server { flex-wrap: wrap; }
+.bk-server .bk-row-main { flex-basis: 100%; }
+.bk-server-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.bk-empty { text-align: center; color: var(--muted); padding: 30px 16px; }
+.bk-welcome img { width: 96px; height: 96px; border-radius: 22%; border: 3px solid var(--outline); }
+.bk-welcome h2 { color: var(--text); margin: 14px 0 6px; }
+.bk-welcome p { max-width: 360px; margin: 0 auto 18px; }
+
+.bk-page .modal input[type=number], .bk-page .modal input[type=datetime-local],
+.bk-page .modal input[type=text], .bk-page .modal select {
+  width: 100%; padding: 11px 13px; color: var(--text); font: 500 15px var(--font-ui); color-scheme: dark;
+}
+
+.bk-code {
+  display: flex; align-items: center; gap: 10px; justify-content: space-between; flex-wrap: wrap;
+  background: #0E0E0E; border: 2px solid #333; border-radius: 12px; padding: 12px 14px;
+}
+.bk-code code { font: 700 15px var(--font-mono); color: var(--sent); user-select: all; }
+
+@media (max-width: 520px) {
+  .bk-tabs { width: 100%; margin-left: 0; }
+  .bk-acc { flex-wrap: wrap; }
+  .bk-acc .bk-row-main { flex-basis: 100%; }
+  .bk-acc select { flex: 1; max-width: none; }
+}
