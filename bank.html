@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bank of Ryton</title>
+<meta name="theme-color" content="#08080A">
+<link rel="icon" href="assets/apps/bank.png" type="image/png">
+<link rel="stylesheet" href="css/neo.css">
+<link rel="stylesheet" href="css/edge.css">
+<link rel="stylesheet" href="css/bank.css">
+<script src="js/theme-boot.js"></script>
+</head>
+<body class="gated bk-page">
+  <div id="gateNote" class="gate-note">
+    <span>Checking your session…</span>
+    <a href="index.html" class="gate-escape">Go to sign in</a>
+  </div>
+
+  <div id="carrier"></div>
+
+  <header class="bk-top">
+    <a class="ig-home" href="home.html" title="Home">⌂</a>
+    <img class="bk-mark" src="assets/bank-mark.png" alt="">
+    <span class="bk-word">Bank of Ryton</span>
+    <nav class="bk-tabs" id="bkTabs" hidden>
+      <button class="bk-tab is-on" data-view="mine">My account</button>
+      <button class="bk-tab" data-view="accounts">Accounts</button>
+      <button class="bk-tab" data-view="servers">Servers</button>
+    </nav>
+  </header>
+
+  <main class="bk-main" id="bkMain">
+    <div class="ig-loading">Loading…</div>
+  </main>
+
+  <div id="modalRoot"></div>
+
+<script type="module" src="js/bank.js"></script>
+</body>
+</html>
