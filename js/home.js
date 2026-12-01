@@ -6,7 +6,8 @@
 // =====================================================================
 
 import {
-  supa, requireProfile, signOut, ungate, mountCarrier, setClockSource, startPresence, $
+  supa, requireProfile, signOut, ungate, mountCarrier, setClockSource, startPresence,
+  inGame, isCodeSignIn, viewingAs, $
 } from './supa.js';
 import { loadClock, storyNow, onClockChange } from './clock.js';
 import { mountShade, onNotifications, unreadCounts } from './shade.js';
@@ -23,6 +24,13 @@ startPresence();
 
 $('#homeHi').textContent = `Hi, ${me.username}`;
 $('#signOutBtn').addEventListener('click', signOut);
+
+/* Codes are made on your own browser, never on a game phone. */
+if (!inGame && !isCodeSignIn() && !viewingAs) {
+  const btn = $('#gameCodeBtn');
+  btn.hidden = false;
+  btn.addEventListener('click', async () => (await import('./gamecode.js')).openGameCode());
+}
 
 /* Swap in custom icons if the files are there. A missing file just
    leaves the glyph fallback in place, so nothing breaks before your

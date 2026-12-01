@@ -4594,3 +4594,15 @@ label.num-only.field { font-size: 13.5px; color: inherit; white-space: normal; m
   color: inherit; font-weight: 700; text-decoration: underline;
   text-underline-offset: 2px; word-break: break-all;
 }
+
+/* Game code (js/gamecode.js) */
+.game-code {
+  display: block; text-align: center; user-select: all;
+  font: 700 clamp(22px, 7vw, 30px) var(--font-mono); letter-spacing: .06em;
+  background: var(--sent); color: #0E0E0E; border-radius: 14px; padding: 14px 8px;
+}
+.game-code-left { text-align: center; margin-bottom: 0; }
+#tabCode { flex: 0 1 auto; }
+.tabs button { white-space: nowrap; padding-inline: 8px; }
+#codeModal .modal-foot { flex-wrap: wrap; }
+#codeModal .modal-foot .btn { white-space: nowrap; padding-inline: 14px; }

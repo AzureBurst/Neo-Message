@@ -23,6 +23,7 @@
       <div class="tabs" role="tablist">
         <button id="tabIn" class="active" role="tab" aria-selected="true">Sign in</button>
         <button id="tabUp" role="tab" aria-selected="false">Create account</button>
+        <button id="tabCode" role="tab" aria-selected="false">Code</button>
       </div>
 
       <div id="alert"></div>
@@ -39,6 +40,17 @@
           <input id="inPass" type="password" autocomplete="current-password" required>
         </div>
         <button class="btn btn-block" type="submit" id="btnIn">Sign in</button>
+      </form>
+
+      <!-- ---------- sign in with a code ---------- -->
+      <form id="formCode" class="hidden">
+        <div class="field">
+          <label for="inCode">Code</label>
+          <input id="inCode" type="text" class="mono" required autocomplete="off" spellcheck="false"
+                 placeholder="XXXX-XXXX-XXXX" maxlength="20">
+          <div class="hint">Open Neo Message in your own browser and press Game code on the home screen.</div>
+        </div>
+        <button class="btn btn-block" type="submit" id="btnCode">Sign in</button>
       </form>
 
       <!-- ---------- sign up ---------- -->

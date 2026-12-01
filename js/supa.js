@@ -43,6 +43,15 @@ const READ_RPCS = new Set(['directory', 'npc_inbox', 'bank_payees', 'bank_transf
     history.replaceState(null, '', location.pathname + location.search);
   }
 }
+{
+  // The Minecraft phone opens the site with #ingame: sign in by code only.
+  if (/[#&]ingame\b/.test(location.hash)) {
+    try { sessionStorage.setItem('neo.ingame', '1'); } catch {}
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+}
+export const inGame = (() => { try { return sessionStorage.getItem('neo.ingame') === '1'; } catch { return false; } })();
+
 /** { username } while this tab is a GM preview, otherwise null. */
 export const viewingAs = (() => { try { return JSON.parse(sessionStorage.getItem(VIEW_KEY)); } catch { return null; } })();
 
@@ -145,11 +154,16 @@ export async function requireProfile() {
     bounce('You are not signed in. Taking you to the sign-in page…');
     return null;
   }
+  if (!viewingAs && !(await checkCodeSignIn())) {
+    bounce(EXPIRED);
+    return null;
+  }
   const { data, error } = await supa
     .from('profiles').select('*').eq('id', session.user.id).single();
 
   if (error || !data) {
-    await supa.auth.signOut();
+    if (isCodeSignIn()) await endThisSignIn();
+    else await supa.auth.signOut();
     bounce('That session is no longer valid. Taking you to the sign-in page…');
     return null;
   }
@@ -169,8 +183,66 @@ export async function requireProfile() {
 export async function signOut() {
   if (viewingAs) return exitViewAs();
   try { sessionStorage.removeItem('neo.deep'); } catch {}
-  await supa.auth.signOut();
+  // A game phone signs out only itself. Signing out on your own browser
+  // signs out everywhere, game phones included.
+  if (isCodeSignIn()) await endThisSignIn();
+  else await supa.auth.signOut();
   location.replace('index.html');
+}
+
+/* ------------------------------------------------------------------ */
+/*  code sign-ins (sql/login-codes.sql)                               */
+/*  A sign-in made with a one-time code ends after a few hours. The   */
+/*  server decides when; this notices and returns to the sign-in page. */
+/* ------------------------------------------------------------------ */
+
+const CODE_KEY = 'neo.codeSignIn';
+const EXPIRED = 'This phone was signed out. Get a new code to sign back in.';
+let codeTimer = null, codeWatch = null;
+
+/** True when this browser was signed in with a code. */
+export function isCodeSignIn() {
+  try { return !!localStorage.getItem(CODE_KEY); } catch { return false; }
+}
+export function setCodeSignIn(on) {
+  try { on ? localStorage.setItem(CODE_KEY, '1') : localStorage.removeItem(CODE_KEY); } catch {}
+}
+
+/** Signs out this browser only, even if the server already ended it. */
+async function endThisSignIn() {
+  try { await raw.auth.signOut({ scope: 'local' }); } catch {}
+  try {
+    Object.keys(localStorage).filter(k => /^sb-.*-auth-token/.test(k)).forEach(k => localStorage.removeItem(k));
+  } catch {}
+  setCodeSignIn(false);
+}
+
+async function expireCodeSignIn() {
+  clearTimeout(codeTimer);
+  clearInterval(codeWatch);
+  await endThisSignIn();
+  try { sessionStorage.setItem('neo.signedOutWhy', EXPIRED); } catch {}
+  location.replace('index.html');
+}
+
+/** False once a code sign-in has run out (and it has been signed out). */
+async function checkCodeSignIn() {
+  const { data, error } = await raw.rpc('login_session_status');
+  if (error) return true;                       // offline, or the SQL isn't run yet
+  if (!data) { setCodeSignIn(false); return true; }   // an ordinary sign-in
+  setCodeSignIn(true);
+  if (data.seconds_left <= 0) { await expireCodeSignIn(); return false; }
+
+  clearTimeout(codeTimer);
+  codeTimer = setTimeout(expireCodeSignIn, data.seconds_left * 1000);
+  if (!codeWatch) {
+    // Also catches "Sign out game phones" and a computer that slept.
+    codeWatch = setInterval(checkCodeSignIn, 60_000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkCodeSignIn();
+    });
+  }
+  return true;
 }
 
 /* ------------------------------------------------------------------ */
