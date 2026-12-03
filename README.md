@@ -148,6 +148,11 @@ anyone already on the site — gets the "Under maintenance" sign over the
 whole site, with an optional message underneath, until you turn it off.
 You still get in: you see the sign once, press Continue, and a yellow
 "Maintenance on" pill stays in the corner as a reminder. No SQL needed.
+While maintenance is on, the site sends no Discord DMs for new messages or
+notifications (the `notify-discord` function checks the switch). Anything that
+happens in that time is not sent afterwards. In-site notifications are still
+saved, so players see them when it ends.
+
 To change the sign, replace `assets/maintenance.png`.
 
 ## Journal

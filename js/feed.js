@@ -249,9 +249,9 @@ export async function mountFeed(me) {
   function reader(c) {
     const w = document.createElement('div');
     w.className = 'cf-read';
-    w.innerHTML = cardHtml(c, { gm: false, preview: true });
+    w.innerHTML = `<div class="cf-sheet">${cardHtml(c, { gm: false, preview: true })}<button class="cf-x" aria-label="Close">✕</button></div>`;
     document.body.appendChild(w);
-    w.addEventListener('click', e => { if (e.target === w) w.remove(); });
+    w.addEventListener('click', e => { if (e.target === w || e.target.closest('.cf-x')) w.remove(); });
     document.addEventListener('keydown', function k(e) { if (e.key === 'Escape') { w.remove(); document.removeEventListener('keydown', k); } });
   }
 
