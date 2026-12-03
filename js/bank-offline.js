@@ -1,8 +1,8 @@
 // =====================================================================
 //  BANK OF RYTON — offline notice
 //
-//  bank.html loads this in place of js/bank.js while the bank is closed.
-//  To open the bank again, point the script tag at js/bank.js.
+//  js/bank-gate.js loads this for players who have no linked account.
+//  To open the bank to everyone, point bank.html at js/bank.js.
 // =====================================================================
 
 import {
