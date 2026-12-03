@@ -7,7 +7,7 @@ import { supa, esc, toast, $, $$, uploadFile, shrinkImage } from './supa.js';
 import { storyNow } from './clock.js';
 import { toolbarHtml, wireToolbar, plainText } from './richtext.js';
 import { cardHtml, WEATHER, LOOKS, dayKey } from './feed.js';
-import { cleanAddress, isAddress, isWebUrl } from './webpage.js';
+import { cleanAddress, isAddress, isWebUrl, ADDRESS_RE } from './webpage.js';
 
 const pad = n => String(n).padStart(2, '0');
 const toInput = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -41,7 +41,7 @@ export async function openCardEditor({ card = null, kind = 'story', onDone } = {
     supa.from('account_categories').select('id, name, color, hidden, sort').order('sort'),
     supa.from('profiles').select('id, username, is_admin, category_id').order('username'),
     supa.from('npcs').select('id'),
-    supa.from('web_pages').select('address, title').order('address'),
+    supa.from('web_pages').select('address, title, status').order('address'),
     supa.from('city_feed').select('source').limit(200),
   ]);
   const npcIds = new Set((npcs || []).map(n => n.id));
@@ -66,10 +66,13 @@ export async function openCardEditor({ card = null, kind = 'story', onDone } = {
             <button class="btn btn-sm btn-ghost" id="faUp" type="button">⬆ Upload</button></div></div>
         <div class="fa-row">
           <div class="field"><label>Opens</label><input type="text" id="faLink" list="faPages" value="${esc(c.link || '')}" placeholder="herald.neo/story or https://…">
-            <datalist id="faPages">${(pages || []).map(p => `<option value="${esc(p.address)}">${esc(p.title)}</option>`).join('')}</datalist></div>
+            <datalist id="faPages">${(pages || []).map(p => `<option value="${esc(p.address)}">${esc(p.title)}${p.status === 'live' ? '' : ' (draft)'}</option>`).join('')}</datalist></div>
           <div class="field" id="faCtaF"><label>Button</label><input type="text" id="faCta" maxlength="40" value="${esc(c.cta)}" placeholder="Shop now"></div>
         </div>
-        <p class="muted small" style="margin:-4px 0 0">A page address opens it in the Browser. Leave empty and tapping the card shows the full summary.</p>
+        <div class="fa-row" style="align-items:center;gap:10px">
+          <button class="btn btn-sm" id="faMake" type="button">＋ Make a page for this story</button>
+          <span class="muted small" id="faMakeNote" style="flex:1">Tapping the card opens the page in the Browser. With no page, it shows the summary only.</span>
+        </div>
         <div class="field"><label>Card look</label><div class="fa-looks" id="faLooks">${Object.entries(LOOKS).map(([k, l]) =>
           `<button class="fa-look" data-v="${k}"><i class="lk-${k}" style="background:${{ paper: '#EFE8D8', poster: '#E5512A', night: '#1E1C1A', screen: 'linear-gradient(#46E0C9,#1E9D8C)' }[k]}"></i>${l}</button>`).join('')}</div></div>
 
@@ -146,6 +149,35 @@ export async function openCardEditor({ card = null, kind = 'story', onDone } = {
     f.click();
   });
 
+  /* Makes a draft news page from this card and points the card at it. */
+  q('#faMake').addEventListener('click', async (e) => {
+    read();
+    if (!c.title) return toast('Give it a headline first.', 'error');
+    const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    const host = (slug(c.source).replace(/-/g, '') || 'news') + '.neo';
+    const addr = cleanAddress(prompt('Address for the story page:', `${host}/${slug(c.title) || 'story'}`) || '');
+    if (!addr) return;
+    if (!ADDRESS_RE.test(addr)) return toast('Use an address with a dot, like herald.neo/story.', 'error');
+    if ((pages || []).some(p => p.address === addr)) return toast('There is already a page at that address. Type it in Opens instead.', 'error');
+
+    const { default: TEMPLATES } = await import('./webtemplates.js');
+    const doc = TEMPLATES.news.make();
+    for (const el of doc.els) {
+      if (el.t === 'text' && el.y === 12 && c.source) el.text = c.source;
+      else if (el.t === 'text' && el.y === 134) el.text = c.title;
+      else if (el.t === 'text' && el.y === 268) el.text = plainText(c.blurb) || el.text;
+      else if (el.t === 'image' && c.image_url) el.src = c.image_url;
+    }
+    e.currentTarget.disabled = true;
+    const { error } = await supa.from('web_pages').insert({ address: addr, title: c.title, doc, status: 'draft', listed: true });
+    e.currentTarget.disabled = false;
+    if (error) return toast(/web_pages/.test(error.message) ? 'Run sql/city-web.sql in Supabase first.' : error.message, 'error');
+    pages?.push({ address: addr, title: c.title, status: 'draft' });
+    q('#faLink').value = addr;
+    q('#faMakeNote').innerHTML = `Made <b>${esc(addr)}</b> as a draft. <a href="webedit.html?page=${encodeURIComponent(addr)}" target="_blank" rel="noopener">Write the story</a>, switch it to Live, then save this card.`;
+    preview();
+  });
+
   q('#faDel')?.addEventListener('click', async () => {
     if (!confirm('Delete this card for everyone?')) return;
     const { error } = await supa.from('city_feed').delete().eq('id', card.id);
@@ -158,6 +190,11 @@ export async function openCardEditor({ card = null, kind = 'story', onDone } = {
     if (!c.title) return toast('Give it a headline.', 'error');
     if (c.link && !isWebUrl(c.link) && !isAddress(c.link) && !/^[a-z]+\.html/i.test(c.link))
       return toast('“Opens” should be a page address (like herald.neo/story) or an https:// link.', 'error');
+    if (c.link && isAddress(c.link) && !/^[a-z]+\.html/i.test(c.link)) {
+      const page = (pages || []).find(p => p.address === cleanAddress(c.link));
+      if (!page && !confirm(`There is no page at ${cleanAddress(c.link)} yet, so tapping this card will say it can't be found. Save anyway?`)) return;
+      if (page && page.status !== 'live' && !confirm('That page is still a draft, so players can’t open it from this card yet. Save anyway?')) return;
+    }
     const at = new Date(q('#faAt').value), shown = new Date(q('#faShown').value);
     if (mode === 'later' && isNaN(at)) return toast('Pick when it should appear.', 'error');
     const users = $$('[data-user].is-on', root).map(b => b.dataset.user);

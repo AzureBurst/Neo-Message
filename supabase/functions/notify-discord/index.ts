@@ -36,6 +36,15 @@ Deno.serve(async (req) => {
   let body: any;
   try { body = await req.json(); } catch { return new Response("bad json", { status: 400 }); }
 
+  // 1b. While the site is under maintenance (GM Desk switch, app_settings
+  //     "maintenance"), send nothing. Players can't open the site then, so
+  //     a nudge would point them at the maintenance sign.
+  {
+    const gate = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const { data: m } = await gate.from("app_settings").select("value").eq("key", "maintenance").maybeSingle();
+    if (m?.value?.on) return new Response("maintenance", { status: 200 });
+  }
+
   // A notification row? Handle it separately.
   if (body.table === "notifications" || (body.record?.user_id && body.record?.app)) {
     return await notifyFromNotification(body);
