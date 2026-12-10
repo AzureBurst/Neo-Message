@@ -555,3 +555,13 @@ export function toCSV(rows, columns) {
   const body = rows.map(r => columns.map(c => cell(c.get(r))).join(',')).join('\r\n');
   return `${head}\r\n${body}`;
 }
+
+/* A click on the dark area outside a pop-up that has form fields in it does
+   not close it, so a stray click never throws away what was being typed.
+   The ✕ and Cancel buttons still close it. Pop-ups with nothing to type in
+   (viewers, pictures) still close from outside as before. */
+document.addEventListener('click', (e) => {
+  const scrim = e.target;
+  if (!scrim.classList?.contains('scrim')) return;
+  if (scrim.querySelector('input:not([type=hidden]), textarea, select')) e.stopImmediatePropagation();
+}, true);

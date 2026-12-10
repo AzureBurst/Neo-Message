@@ -106,7 +106,7 @@ function openEditor({ sheet, refresh, eventId = null }) {
     title: eventId ? 'Add times' : 'New sign-up', wide: true,
     body: `
       ${eventId ? '' : `
-        <div class="field"><label for="suTitle">What is it?</label><input id="suTitle" maxlength="120"></div>
+        <div class="field"><label for="suTitle">What is it?</label><input type="text" id="suTitle" maxlength="120"></div>
         <div class="field"><label for="suDetails">Details (optional)</label><textarea id="suDetails" rows="3"></textarea></div>`}
       <p class="muted small">Times you type are in ${esc(zoneName(STORY_TZ))}. Players see their own time zone.
         The number is how many players can take that time.</p>
