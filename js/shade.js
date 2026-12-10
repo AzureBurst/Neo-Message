@@ -75,7 +75,7 @@ async function load() {
    reachable and how many rows you have. It does NOT try to insert —
    only the database triggers may create notifications, so a client
    insert is correctly refused and would be a misleading test. To create
-   a real one, use the SQL snippet in the README, or trigger an event
+   a real one, use the SQL snippet in docs/GUIDE.md, or trigger an event
    (send yourself a message from another account). */
 if (typeof window !== 'undefined') {
   window.neoTestNotify = async () => {

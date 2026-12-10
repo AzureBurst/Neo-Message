@@ -26,7 +26,7 @@ setClockSource(storyNow);
    at this point: the gate is still down, so nothing has painted.
 
    If you are the GM and this bounces you, your account is not flagged
-   yet. See "Make yourself admin" in the README. */
+   yet. See "Make yourself admin" in docs/GUIDE.md. */
 if (!me.is_admin) {
   location.replace('app.html');
   throw new Error('not admin');
@@ -43,7 +43,7 @@ $('#backupBtn').addEventListener('click', (e) => downloadBackup(e.currentTarget)
 /*  Backup: every table, as one JSON file on your computer.            */
 /*  It's a safety copy of the game's data (messages, mail, sheets,      */
 /*  grades…). It doesn't hold passwords or uploaded images; those stay  */
-/*  in Supabase. The nightly backup (README → Backups) has everything. */
+/*  in Supabase. The nightly backup (docs/GUIDE.md → Backups) has everything. */
 /* ------------------------------------------------------------------ */
 
 const BACKUP_TABLES = [
@@ -477,7 +477,7 @@ export async function viewAs(id) {
     const status = error?.context?.status;
     let why = data?.error || '';
     try { why = (await error?.context?.json())?.error || why; } catch {}
-    if (!why && (status === 404 || error?.name === 'FunctionsFetchError')) why = 'Deploy the view-as function in Supabase first (see the README).';
+    if (!why && (status === 404 || error?.name === 'FunctionsFetchError')) why = 'Deploy the view-as function in Supabase first (see docs/GUIDE.md).';
     return toast(why || error?.message || 'Something went wrong.', 'error');
   }
   const url = `home.html#viewas=${encodeURIComponent(data.token_hash)}&u=${encodeURIComponent(data.username)}`;

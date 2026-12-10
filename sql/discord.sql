@@ -4,7 +4,7 @@
 --
 --  Stores each player's Discord user ID so a serverless function can DM
 --  them when they get a message. The DMing itself happens in the
---  `notify-discord` Edge Function — see the README for the full setup.
+--  `notify-discord` Edge Function — see docs/GUIDE.md for the full setup.
 -- =====================================================================
 
 

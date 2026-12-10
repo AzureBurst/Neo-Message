@@ -23,7 +23,7 @@ export async function postToDiscord(payload, { quiet = false } = {}) {
     let why = data?.error || '';
     try { why = (await error?.context?.json())?.error || why; } catch {}
     if (!why && (error?.context?.status === 404 || error?.name === 'FunctionsFetchError'))
-      why = 'Deploy the discord-post function in Supabase first (README → Discord channel posts).';
+      why = 'Deploy the discord-post function in Supabase first (docs/GUIDE.md → Discord channel posts).';
     toast(why || error?.message || 'Couldn’t post to Discord.', 'error');
     return false;
   }

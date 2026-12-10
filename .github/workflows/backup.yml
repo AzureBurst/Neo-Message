@@ -7,7 +7,7 @@
 #  encrypted: without BACKUP_PASSPHRASE it's useless to anyone else.
 #
 #  Needs two repository secrets (Settings → Secrets and variables →
-#  Actions); see README → Backups:
+#  Actions); see docs/GUIDE.md → Backups:
 #    SUPABASE_DB_URL     the "Session pooler" connection string
 #    BACKUP_PASSPHRASE   a long password you keep somewhere safe
 #  Until both are set it does nothing.
@@ -33,7 +33,7 @@ jobs:
       - name: Check it's set up
         run: |
           if [ -z "$DB_URL" ] || [ -z "$PASS" ]; then
-            echo "::warning::Backups aren't set up yet. Add SUPABASE_DB_URL and BACKUP_PASSPHRASE (README → Backups)."
+            echo "::warning::Backups aren't set up yet. Add SUPABASE_DB_URL and BACKUP_PASSPHRASE (docs/GUIDE.md → Backups)."
             echo "SKIP=1" >> "$GITHUB_ENV"
           fi
 
@@ -54,7 +54,7 @@ jobs:
           PG=/usr/lib/postgresql/17/bin
           NAME="neo-backup-$(date -u +%Y-%m-%d)"
           mkdir -p "out/$NAME"
-          # Restore them in this order (README → Backups → Restoring).
+          # Restore them in this order (docs/GUIDE.md → Backups → Restoring).
           # 1. The sign-in accounts (data only; Supabase makes those tables).
           "$PG/pg_dump" "$DB_URL" --data-only --no-owner --no-privileges \
             --table=auth.users --table=auth.identities -f "out/$NAME/1-accounts.sql"

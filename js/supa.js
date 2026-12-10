@@ -20,7 +20,7 @@ if (SUPABASE_URL.startsWith('PASTE_')) {
       '<h2 style="margin:0 0 10px">Add your Supabase keys</h2>' +
       '<p style="color:#8695AC;margin:0">Open <code style="color:#FF7A3D">js/config.js</code> and ' +
       'replace the two placeholder values with your project URL and anon key. ' +
-      'Setup walkthrough is in the README.</p></div>';
+      'Setup walkthrough is in docs/GUIDE.md.</p></div>';
   });
   throw new Error('Neo Message: config.js has not been filled in yet.');
 }
