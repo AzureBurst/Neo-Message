@@ -21,6 +21,7 @@ import { openRoller, openRequest, requestCard, loadRequests, requestResultsHtml,
 import { mountShade, clearNotificationsFor } from './shade.js';
 import { playSound } from './sfx.js';
 import { courseGrade, letterFor, gpa, dueLabel, parseMeetings, fmtClock } from './flight-grades.js';
+import { viewSignups } from './flight-signups.js';
 import { HANDBOOK, HANDBOOK_TITLE, renderChapter, chapterHits } from './flight-handbook.js';
 
 const me = await requireProfile();
@@ -120,6 +121,7 @@ async function go(name, arg = null) {
       if (name === 'admin') await viewAdmin();
       else if (name === 'adminCourse') await viewAdminCourse(arg.id, arg.tab);
     } else {
+      if (name === 'signups') return await viewSignups({ main, me, sheet, refresh: () => go('signups') });
       await loadStudent();
       if (name === 'dash') viewDash();
       else if (name === 'courses') viewCourses();
@@ -1361,6 +1363,8 @@ supa.channel('flight-live')
   .on('postgres_changes', { event: '*', schema: 'public', table: 'flight_announcements' }, () => liveRefresh())
   .on('postgres_changes', { event: '*', schema: 'public', table: 'flight_summaries' }, () => liveRefresh())
   .on('postgres_changes', { event: '*', schema: 'public', table: 'flight_enrollments' }, () => liveRefresh())
+  .on('postgres_changes', { event: '*', schema: 'public', table: 'flight_slots' }, () => liveRefresh())
+  .on('postgres_changes', { event: '*', schema: 'public', table: 'flight_slot_picks' }, () => liveRefresh())
   .subscribe();
 
 function liveRefresh() {

@@ -190,6 +190,15 @@ their username, this also moves their sign-in to the new name — they keep
 their password, and everything they've made stays with them. Tell them
 their new name before their next sign-in.
 
+## Flight sign-ups
+
+Flight Portal → **Sign-ups**. The GM lists dates and times for an event and
+players pick one. Run `sql/flight-signups.sql` once (after `flight.sql`).
+Times you type are in the site's story time zone; every player sees them in
+their own time zone, never the story clock. A player holds one time per event
+and can switch or cancel. Each time has a limit (1 unless you set more). The
+GM sees who took each time; players only see what is taken.
+
 ## Student handbook
 
 Flight Portal → **Handbook** shows the Justice University Student

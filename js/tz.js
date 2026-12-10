@@ -17,6 +17,10 @@
 
 import * as cfg from './config.js';
 
+// The viewer's real time zone, read before anything below is patched.
+// Sign-up times in the Flight Portal show in this, not the story zone.
+export const LOCAL_TZ = new Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
 const ZONE = validZone(cfg.STORY_TZ) || 'America/New_York';
 export const STORY_TZ = ZONE;
 
