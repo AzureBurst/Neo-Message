@@ -121,7 +121,7 @@ async function go(name, arg = null) {
       if (name === 'admin') await viewAdmin();
       else if (name === 'adminCourse') await viewAdminCourse(arg.id, arg.tab);
     } else {
-      if (name === 'signups') return await viewSignups({ main, me, sheet, refresh: () => go('signups') });
+      if (name === 'signups') return await viewSignups({ main, me, sheet, refresh: () => go('signups', current.arg), focus: arg });
       await loadStudent();
       if (name === 'dash') viewDash();
       else if (name === 'courses') viewCourses();
@@ -1381,6 +1381,7 @@ const startParams = new URLSearchParams(location.search);
 const wantCourse = startParams.get('course');
 // flight.html?handbook  or  ?handbook=honor  opens the handbook (at a chapter)
 const wantSummary = startParams.get('summary');
-if (startParams.has('handbook')) go('handbook', startParams.get('handbook') || null);
+if (startParams.has('signups')) go('signups', startParams.get('signups') || null);
+else if (startParams.has('handbook')) go('handbook', startParams.get('handbook') || null);
 else if (wantSummary) go('summaries').then(() => openSummary(D?.summaries?.find(s => s.id === wantSummary)));
 else go(wantCourse ? 'course' : 'dash', wantCourse);

@@ -16,7 +16,7 @@ const zoneName = z => z.replace(/_/g, ' ');
 const pad = n => String(n).padStart(2, '0');
 const inputOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
-export async function viewSignups({ main, me, sheet, refresh }) {
+export async function viewSignups({ main, me, sheet, refresh, focus = null }) {
   const [ev, sl, cnt, mine, ppl] = await Promise.all([
     supa.from('flight_events').select('*').order('created_at', { ascending: false }),
     supa.from('flight_slots').select('*').order('starts_at'),
@@ -40,9 +40,12 @@ export async function viewSignups({ main, me, sheet, refresh }) {
     return `
       <section class="fl-section" data-event="${esc(e.id)}">
         <div class="fl-section-head"><h3>${esc(e.title)}</h3>
-          ${me.is_admin ? `<span>
+          <span>
+            <button class="btn btn-ghost btn-sm" data-share="${esc(e.id)}">Copy link</button>
+            ${me.is_admin ? `
+            <button class="btn btn-ghost btn-sm" data-editevent="${esc(e.id)}">Edit</button>
             <button class="btn btn-ghost btn-sm" data-addtime="${esc(e.id)}">＋ Add times</button>
-            <button class="btn btn-ghost btn-sm" data-delevent="${esc(e.id)}">Delete</button></span>` : ''}
+            <button class="btn btn-ghost btn-sm" data-delevent="${esc(e.id)}">Delete</button>` : ''}</span>
         </div>
         ${e.details ? `<p class="muted">${esc(e.details)}</p>` : ''}
         ${list.length ? list.map(s => {
@@ -54,7 +57,8 @@ export async function viewSignups({ main, me, sheet, refresh }) {
               <span class="fl-admin-row-main"><strong>${esc(fmtDay(s.starts_at))}</strong>
                 <span class="muted">${esc(fmtTime(s.starts_at))}${s.capacity > 1 ? ` · ${n}/${s.capacity} taken` : ''}${who ? ` · ${esc(who)}` : ''}</span></span>
               ${me.is_admin
-                ? `<button class="btn btn-ghost btn-sm" data-delslot="${esc(s.id)}">Remove</button>`
+                ? `<span><button class="btn btn-ghost btn-sm" data-editslot="${esc(s.id)}">Edit</button>
+                   <button class="btn btn-ghost btn-sm" data-delslot="${esc(s.id)}">Remove</button></span>`
                 : mineHere ? `<button class="btn btn-ghost btn-sm" data-unpick="${esc(s.id)}">Picked · Cancel</button>`
                 : past ? '<span class="muted">Passed</span>'
                 : full ? '<span class="muted">Taken</span>'
@@ -70,6 +74,17 @@ export async function viewSignups({ main, me, sheet, refresh }) {
       ${me.is_admin ? '<div class="fl-actions"><button class="btn btn-primary" id="suNew">＋ New sign-up</button></div>' : ''}
       ${(ev.data || []).map(eventHtml).join('') || '<div class="ig-empty">Nothing to sign up for right now.</div>'}
     </div>`;
+
+  const link = id => `${location.origin}${location.pathname}?signups${id ? '=' + id : ''}`;
+  $$('[data-share]', main).forEach(b => b.addEventListener('click', async () => {
+    const url = link(b.dataset.share);
+    try { await navigator.clipboard.writeText(url); toast('Link copied.', 'ok'); }
+    catch { window.prompt('Copy this link:', url); }
+  }));
+  if (focus) {
+    const el = main.querySelector(`[data-event="${CSS.escape(focus)}"]`);
+    if (el) { el.scrollIntoView({ block: 'start' }); el.style.outline = '2px solid #CFF23A'; el.style.outlineOffset = '4px'; }
+  }
 
   const act = async (fn, okMsg) => {
     const { error } = await fn();
@@ -91,6 +106,10 @@ export async function viewSignups({ main, me, sheet, refresh }) {
       act(() => supa.from('flight_events').delete().eq('id', b.dataset.delevent));
   }));
   $('#suNew').addEventListener('click', () => openEditor({ sheet, refresh }));
+  $$('[data-editslot]', main).forEach(b => b.addEventListener('click', () =>
+    openSlotEditor({ sheet, refresh, slot: slots.find(x => x.id === b.dataset.editslot) })));
+  $$('[data-editevent]', main).forEach(b => b.addEventListener('click', () =>
+    openEventEditor({ sheet, refresh, event: (ev.data || []).find(x => x.id === b.dataset.editevent) })));
   $$('[data-addtime]', main).forEach(b => b.addEventListener('click', () =>
     openEditor({ sheet, refresh, eventId: b.dataset.addtime })));
 }
@@ -133,5 +152,52 @@ function openEditor({ sheet, refresh, eventId = null }) {
       times.map(t => ({ event_id: id, starts_at: new Date(t.at).toISOString(), capacity: t.cap })));
     if (error) { e.target.disabled = false; return toast(error.message, 'error'); }
     close(); refresh();
+  });
+}
+
+/* GM: change one time or its limit. Players who picked it keep their pick. */
+function openSlotEditor({ sheet, refresh, slot }) {
+  const { root, close } = sheet({
+    title: 'Edit time',
+    body: `
+      <p class="muted small">In ${esc(zoneName(STORY_TZ))}. Players who already picked this time keep it and see the new time.</p>
+      <div class="field"><label for="seAt">Date and time</label>
+        <input type="datetime-local" id="seAt" value="${inputOf(new Date(slot.starts_at))}"></div>
+      <div class="field"><label for="seCap">How many players can take it</label>
+        <input type="number" id="seCap" min="1" value="${slot.capacity}"></div>`,
+    footer: '<button class="btn btn-primary" id="seSave">Save</button>'
+  });
+  $('#seSave', root).addEventListener('click', async (e) => {
+    const at = $('#seAt', root).value;
+    if (!at) return toast('Pick a date and time.', 'error');
+    e.target.disabled = true;
+    const { error } = await supa.from('flight_slots').update({
+      starts_at: new Date(at).toISOString(),
+      capacity: Math.max(1, parseInt($('#seCap', root).value, 10) || 1)
+    }).eq('id', slot.id);
+    if (error) { e.target.disabled = false; return toast(error.message, 'error'); }
+    close(); toast('Saved.', 'ok'); refresh();
+  });
+}
+
+/* GM: change a sign-up's name or details. */
+function openEventEditor({ sheet, refresh, event }) {
+  const { root, close } = sheet({
+    title: 'Edit sign-up',
+    body: `
+      <div class="field"><label for="eeTitle">What is it?</label>
+        <input type="text" id="eeTitle" maxlength="120" value="${esc(event.title)}"></div>
+      <div class="field"><label for="eeDetails">Details (optional)</label>
+        <textarea id="eeDetails" rows="3">${esc(event.details || '')}</textarea></div>`,
+    footer: '<button class="btn btn-primary" id="eeSave">Save</button>'
+  });
+  $('#eeSave', root).addEventListener('click', async (e) => {
+    const title = $('#eeTitle', root).value.trim();
+    if (!title) return toast('Give it a name.', 'error');
+    e.target.disabled = true;
+    const { error } = await supa.from('flight_events')
+      .update({ title, details: $('#eeDetails', root).value.trim() || null }).eq('id', event.id);
+    if (error) { e.target.disabled = false; return toast(error.message, 'error'); }
+    close(); toast('Saved.', 'ok'); refresh();
   });
 }
