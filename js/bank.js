@@ -262,10 +262,8 @@ async function viewMine() {
         <div class="bk-empty bk-welcome">
           <img src="assets/apps/bank.png" alt="">
           <h2>No account yet</h2>
-          <p>Get a link code, then type it in game on the server. The GM can also link your character for you.</p>
-          <button class="btn" id="bkLink">Get a link code</button>
-        </div>`,
-      wire: wireLink
+          <p>The GM will link your character to an account.</p>
+        </div>`
     };
   }
   const a = mine.find(x => x.id === view.accountId) || mine[0];
@@ -279,13 +277,11 @@ async function viewMine() {
       ${cardHtml(a, held)}
       <div class="bk-actions">
         <button class="btn" id="bkSend" ${serverOf(a)?.linked ? '' : 'disabled'}>Send money</button>
-        <button class="btn btn-ghost" id="bkLink">Link a character</button>
       </div>
       ${pendingHtml(d, { gm: false })}
       <h2 class="bk-h">History</h2>
       ${historyHtml(d.entries, { gm: false })}`,
     wire(root) {
-      wireLink(root);
       wirePending(root);
       $$('[data-switch]', root).forEach(b => b.addEventListener('click', () => {
         view.accountId = b.dataset.switch; render();
@@ -293,16 +289,6 @@ async function viewMine() {
       $('#bkSend', root).addEventListener('click', () => openSend(a, a.balance - held));
     }
   };
-}
-
-function wireLink(root) {
-  $('#bkLink', root)?.addEventListener('click', async () => {
-    try {
-      const code = await rpc('bank_make_code', { p_kind: 'player' });
-      showCode('Link a character', `/ryton link ${code}`,
-        'Join the server and type this in chat.');
-    } catch (err) { toast(err.message, 'error'); }
-  });
 }
 
 async function openSend(a, available) {
@@ -542,6 +528,7 @@ async function render(fresh = false) {
   $$('.bk-tab').forEach(t => t.classList.toggle('is-on', t.dataset.view === tab));
   try {
     await loadBase();
+    if (!me.is_admin) view = { name: 'mine', accountId: view.accountId };   // GM views are for the GM only
     const page = view.name === 'accounts' ? viewAccounts()
       : view.name === 'servers' ? viewServers()
       : view.name === 'account' ? await viewAccount()
