@@ -218,6 +218,7 @@ const SETUP = [
     ['Free time v2 (week, start date)', 'freetime-v2.sql', [C('ft_terms.start_date'), F('ft_gm_set_week')]],
     ['GM judges rolls, transcript shop', 'mytime-judge-shop.sql', [F('ft_judge'), T('mt_shop_items')]],
     ['Hero transcript, Merit, rerolls', 'mytime-hero.sql', [C('sw_sheets.hero'), T('sw_merit'), F('sw_ask_reroll')]],
+    ['Merit shop', 'mytime-merit-shop.sql', [C('mt_shop_items.merit_cost'), F('shop_approve')]],
   ]],
   ['Instagrat', [
     ['Instagrat', 'instagrat.sql', [T('ig_posts'), T('ig_profiles')]],
