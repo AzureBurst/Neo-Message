@@ -20,6 +20,9 @@ import {
   openRoller, openRequest, rollCard, requestCard, loadRequests, wireRequestButtons, wireVerdicts,
   ATTRS, SKILLS, CORE_SKILLS, DIES, dieLabel, signed, blankSheet
 } from './dice.js';
+import {
+  ARCHETYPES, STYLES, ABILITY_TYPES, archetypeOf, heroChips, statusStrip, abilityCards, heroPanels, meritHtml, checkBuild, fromBuilder
+} from './hero.js';
 import { loadDirectory, loadCategoryList, sortPeople, filterBar, wireFilter } from './directory.js';
 
 // The 1 / 2 / 3 point explanation cards on Free Time. Hidden for now;
@@ -41,7 +44,8 @@ if (me.is_admin) $$('.mt-gm-link').forEach(a => a.hidden = false);
 
 const main = $('#mtMain');
 const NEEDS_SQL = 'Run sql/mytime.sql in Supabase first.';
-const sqlMsg = e => (/does not exist|schema cache|Could not find/i.test(e?.message || '') ? NEEDS_SQL : (e?.message || 'Something went wrong.'));
+const sqlMsg = e => (/(hero|live|sw_gm|sw_tiers|sw_merit|give_merit|set_live|reroll)\b.*(does not exist|schema cache)|Could not find.*(hero|live|sw_gm|sw_tiers|merit|reroll)/i.test(e?.message || '') ? 'Run sql/mytime-hero.sql in Supabase first.'
+  : /does not exist|schema cache|Could not find/i.test(e?.message || '') ? NEEDS_SQL : (e?.message || 'Something went wrong.'));
 const cap = s => String(s || '').replace(/\b\w/g, c => c.toUpperCase());
 
 /* ------------------------------------------------------------------ */
@@ -423,14 +427,28 @@ async function getSheet(uid) {
   return data;
 }
 
-/** GM only: notes live in sw_gm, because a player can read their whole sheet row. */
-async function withNotes(uid, s) {
-  if (!me.is_admin) return s;
-  const { data, error } = await supa.from('sw_gm').select('notes').eq('user_id', uid).maybeSingle();
-  if (error) return { ...s, notes_locked: sqlMsg(error) === NEEDS_SQL ? 'Run sql/gm-notes-private.sql in Supabase to edit these.' : 'Notes didn\'t load. Reopen the sheet to edit them.' };
-  const notes = data?.notes || '';
-  return { ...s, gm_notes: notes, notes_saved: notes };
+/** The GM's Tier numbers (sw_tiers). Empty until the GM fills them in. */
+let tierCache = null;
+async function tierRows(fresh = false) {
+  if (!tierCache || fresh) {
+    const { data } = await supa.from('sw_tiers').select('*').order('tier');
+    tierCache = data || [];
+  }
+  return tierCache;
 }
+const GM_FIELDS = ['tier', 'stage', 'overcap', 'flaw_levels', 'training', 'crucible', 'primed', 'notoriety', 'wild_die'];
+const gmKey = s => JSON.stringify([s.gm_notes || '', ...GM_FIELDS.map(k => s.gm?.[k] || null)]);
+
+/** GM only: Tier, notes and the rest live in sw_gm, because a player can read their whole sheet row. */
+async function withGm(uid, s) {
+  if (!me.is_admin) return s;
+  const [{ data, error }] = await Promise.all([supa.from('sw_gm').select('*').eq('user_id', uid).maybeSingle(), tierRows()]);
+  if (error) return { ...s, gm: {}, gm_locked: 'The GM details didn\'t load, so they can\'t be edited right now: ' + sqlMsg(error) };
+  const out = { ...s, gm_notes: data?.notes || '', gm: Object.fromEntries(GM_FIELDS.map(k => [k, data?.[k] ?? null])) };
+  out.gm_saved = gmKey(out);
+  return out;
+}
+const checkOf = s => checkBuild(s, s.gm, (tierCache || []).find(t => t.tier === +s.gm?.tier));
 
 function derivedOf(s) {
   const skill = n => (s.skills || []).find(x => x.name.toLowerCase() === n);
@@ -456,12 +474,16 @@ async function viewTranscript(uid) {
   const sheet = await getSheet(uid);
   const { data: priv } = await supa.from('mt_private').select('*').eq('user_id', uid).maybeSingle();
   const pv = priv || {};
-  const s = await withNotes(uid, sheet || blankSheet(uid));
+  const s = await withGm(uid, { hero: {}, live: {}, ...(sheet || blankSheet(uid)) });
   const { data: rep } = await supa.from('ft_reputation').select('level').eq('user_id', uid).maybeSingle();
   const d = derivedOf(s);
   const own = uid === me.id;
   const pw = s.power || {};
   const canRoll = own && !!sheet;
+  const { data: merit } = await supa.from('sw_merit').select('*').eq('user_id', uid).order('created_at', { ascending: false });
+  const { data: mNotes } = me.is_admin && merit?.length ? await supa.from('sw_merit_notes').select('*').in('merit_id', merit.map(r => r.id)) : { data: [] };
+  const meritNotes = new Map((mNotes || []).map(n => [n.merit_id, n.note]));
+  const check = me.is_admin && sheet ? checkOf(s) : null;
   const shop = transcriptTab === 'shop' ? await loadShop(uid) : null;
   const dieRow = (label, t, key) => `
     <tr class="tr-die">
@@ -489,12 +511,8 @@ async function viewTranscript(uid) {
         <tr><th>Pace</th><td>${esc(d.pace)} Blocks</td><th>Dash</th><td>${esc(d.dash)}</td></tr>
         <tr><th>Encumbrance level <small>(lbs)</small></th><td>${esc(d.encumbrance)}</td><th>Maximum carry <small>(lbs)</small></th><td>${esc(d.carry)}</td></tr>
       </table>
-      <div class="tr-status">
-        <span class="tr-pill"><b>${s.bennies}</b> Benn${s.bennies === 1 ? 'y' : 'ies'}</span>
-        <span class="tr-pill ${s.wounds ? 'bad' : ''}"><b>${s.wounds}</b> Wound${s.wounds === 1 ? '' : 's'}</span>
-        <span class="tr-pill ${s.fatigue ? 'bad' : ''}"><b>${s.fatigue}</b> Fatigue</span>
-        ${repPill(rep?.level, 'tr-pill')}
-      </div>
+      ${statusStrip(s, repPill(rep?.level, 'tr-pill'))}
+      ${meritHtml(merit, meritNotes, me.is_admin)}
       <h4 class="tr-h">Attributes</h4>
       <table class="tr-table tr-points"><tr><th>Attribute points</th><td>${s.attr_points || 0}</td></tr></table>
       <table class="tr-table tr-dice">${ATTRS.map(a => dieRow(cap(a), s.attributes?.[a] || {}, a)).join('')}</table>
@@ -505,13 +523,11 @@ async function viewTranscript(uid) {
     activities: `
       <table class="tr-table tr-kv">
         <tr><th>Power</th><td>${esc(pw.name || '')}</td></tr>
-        <tr><th>Level:</th><td>${esc(pw.level ?? 1)}</td></tr>
+        ${pw.level && !(pw.abilities || []).length ? `<tr><th>Level</th><td>${esc(pw.level)}</td></tr>` : ''}
       </table>
-      <table class="tr-table tr-abil">
-        <tr class="tr-headrow"><th>Ability</th><th>Level</th><th>Description</th></tr>
-        ${[...(pw.abilities || []), ...Array(Math.max(0, 3 - (pw.abilities || []).length)).fill({})].map(a =>
-          `<tr><th>${esc(a.name || '')}</th><td class="tr-c">${esc(a.level ?? '')}</td><td>${esc(a.desc || '')}</td></tr>`).join('')}
-      </table>
+      ${heroPanels(s)}
+      <h4 class="tr-h">Abilities</h4>
+      ${abilityCards(s)}
       <table class="tr-table tr-kv">
         <tr><th>Trigger <small>(what causes the power to activate)</small></th><td>${esc(pw.trigger || '')}</td></tr>
         <tr><th>Tells</th><td>${esc(pw.tells || '')}</td></tr>
@@ -538,16 +554,19 @@ async function viewTranscript(uid) {
         <span class="mt-spacer"></span>
         <button class="mt-btn" id="trQuick">⚡ Quick entry</button>
         <button class="mt-btn ghost" id="trEdit">✎ Edit sheet</button>
-        ${sheet ? `<span class="mt-stepper" title="Bennies"><button data-adj="bennies:-1">−</button>● ${s.bennies}<button data-adj="bennies:1">+</button></span>
+        ${sheet ? `<button class="mt-btn ghost" id="trMerit">＋ Merit</button>
+        <button class="mt-btn ghost" id="trLive">◷ Live state</button>
         <span class="mt-stepper" title="Wounds"><button data-adj="wounds:-1">−</button>🩸 ${s.wounds}<button data-adj="wounds:1">+</button></span>
         <span class="mt-stepper" title="Fatigue"><button data-adj="fatigue:-1">−</button>💤 ${s.fatigue}<button data-adj="fatigue:1">+</button></span>` : ''}
+        ${sheet ? gmLine(s, check) : ''}
       </div>` : ''}
     <div class="tr-folder">
       <div class="tr-paper">
         <header class="tr-head">
           ${pic(uid, 'lg')}
           <div><small>Student Transcript</small><h2>${esc(nameOf(uid))}</h2>
-            <span>@${esc(userOf(uid))}</span></div>
+            <span>${s.hero?.hero_name ? `<b class="tr-heroname">${esc(s.hero.hero_name)}</b> · ` : ''}@${esc(userOf(uid))}</span>
+            ${heroChips(s)}</div>
           <span class="tr-seal">OFFICIAL<br>RECORD</span>
         </header>
         ${!sheet && !me.is_admin ? '<p class="tr-empty">GM is yet to fill in your record.</p>' : ''}
@@ -571,14 +590,108 @@ async function viewTranscript(uid) {
       }, options: [b.dataset.rolltrait] })));
   $('#trPersonal')?.addEventListener('click', () => openPersonalEditor(uid, pv));
   if (shop) wireShop(uid, s, shop);
+  $$('[data-meritdel]', main).forEach(b => b.addEventListener('click', async () => {
+    const r = merit.find(x => x.id === b.dataset.meritdel);
+    if (!r || !confirm(`Remove "${r.reason}" (${r.amount > 0 ? '+' : ''}${r.amount} Merit)?`)) return;
+    const { error } = await supa.from('sw_merit').delete().eq('id', r.id);
+    if (error) return toast(sqlMsg(error), 'error');
+    viewTranscript(uid);
+  }));
+  $('#trMerit')?.addEventListener('click', () => openMerit(uid));
+  $('#trLive')?.addEventListener('click', () => openLive(uid, s));
+  if (own) showRerolls(() => viewTranscript(uid));
   $('#trQuick')?.addEventListener('click', () => openQuickEntry(uid, s, !sheet));
   $('#trEdit')?.addEventListener('click', () => openSheetEditor(uid, s, !sheet));
   $$('[data-adj]', main).forEach(b => b.addEventListener('click', async () => {
     const [k, n] = b.dataset.adj.split(':');
-    const val = Math.max(0, Math.min(k === 'bennies' ? 20 : k === 'wounds' ? 6 : 5, (s[k] || 0) + +n));
+    const val = Math.max(0, Math.min(k === 'wounds' ? 6 : 5, (s[k] || 0) + +n));
     const { error } = await supa.from('sw_sheets').update({ [k]: val, updated_at: new Date().toISOString() }).eq('user_id', uid);
     if (error) return toast(sqlMsg(error), 'error');
     viewTranscript(uid);
+  }));
+}
+
+/** The GM's line under the bar: Tier, Levels and anything out of bounds. */
+function gmLine(s, check) {
+  if (s.gm_locked) return `<p class="gm-line warn">${esc(s.gm_locked)}</p>`;
+  if (!s.gm?.tier) return '<p class="gm-line">No Tier set. Add it in ✎ Edit sheet → GM only.</p>';
+  const bits = [`Tier ${s.gm.tier}${s.gm.stage ? ` · Stage ${esc(s.gm.stage)}` : ''}`,
+    check ? `${check.used}${check.have != null ? ` of ${check.have}` : ''} Levels` : 'No numbers for this Tier yet (GM page → Tier numbers)',
+    s.gm.primed ? 'Primed' : ''].filter(Boolean);
+  return `<p class="gm-line">${bits.join(' · ')} <small>only you see this</small></p>
+    ${check?.warnings.length ? `<ul class="gm-warn">${check.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}`;
+}
+
+/** A small dark pop-up. Returns { root, close }. */
+function popup(title, body, saveLabel, onSave) {
+  const root = $('#modalRoot');
+  root.innerHTML = `<div class="scrim"><div class="modal mt-pop" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      <div class="modal-head"><h3>${esc(title)}</h3><button class="icon-btn" data-x aria-label="Close">✕</button></div>
+      <div class="modal-body">${body}</div>
+      <div class="modal-foot"><button class="btn btn-ghost" data-x>Cancel</button><button class="btn btn-primary" id="popSave">${esc(saveLabel)}</button></div>
+    </div></div>`;
+  const close = () => { root.innerHTML = ''; };
+  $$('[data-x]', root).forEach(b => b.addEventListener('click', close));
+  $('#popSave', root).addEventListener('click', async e => {
+    const b = e.currentTarget; b.disabled = true;
+    if (await onSave(root) === false) b.disabled = false; else close();
+  });
+  return { root, close };
+}
+
+function openMerit(uid) {
+  popup(`Merit · ${nameOf(uid)}`, `
+    <div class="field"><label for="mrAmt">Amount</label><input type="number" id="mrAmt" value="1" min="-100" max="100">
+      <small class="muted">Use a minus number to take Merit away.</small></div>
+    <div class="field"><label for="mrWhy">Reason <span class="muted">(the player sees this)</span></label><input type="text" id="mrWhy" maxlength="200" placeholder="Protected the crowd at the docks"></div>
+    <div class="field"><label for="mrNote">Private note <span class="muted">(only you)</span></label><textarea id="mrNote" rows="2"></textarea></div>`,
+  'Save Merit', async root => {
+    const n = Math.round(+$('#mrAmt', root).value), why = $('#mrWhy', root).value.trim();
+    if (!n) { toast('Enter an amount.', 'error'); return false; }
+    if (!why) { toast('Write a reason. The player sees it.', 'error'); return false; }
+    const { error } = await supa.rpc('sw_give_merit', { p_user: uid, p_amount: n, p_reason: why, p_note: $('#mrNote', root).value.trim() || null });
+    if (error) { toast(sqlMsg(error), 'error'); return false; }
+    toast('Merit saved.', 'ok'); viewTranscript(uid);
+  });
+}
+
+/** Overdrive, this scene's Style and trackers such as Heat. Kept apart from the build. */
+function openLive(uid, s) {
+  const L = s.live || {};
+  const row = t => `<div class="se-row" data-track><input type="text" data-k="name" value="${esc(t.name || '')}" placeholder="Heat" aria-label="Tracker name" style="flex:2">
+    <input type="number" data-k="value" value="${esc(t.value ?? 0)}" aria-label="Now"><span class="se-of">of</span>
+    <input type="number" data-k="max" value="${esc(t.max ?? '')}" aria-label="Most it can be"><button type="button" class="qe-x" data-rm aria-label="Remove tracker">✕</button></div>`;
+  const { root } = popup(`Live state · ${nameOf(uid)}`, `
+    <div class="field"><label for="lvOd">Overdrive</label><select id="lvOd"><option value="ready">Ready</option><option value="used" ${L.overdrive === 'used' ? 'selected' : ''}>Used</option></select></div>
+    <div class="field"><label for="lvSt">Style this scene</label><select id="lvSt"><option value="">As on the sheet</option>
+      ${Object.entries(STYLES).map(([k, v]) => `<option value="${k}" ${L.scene_style === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select></div>
+    <h5 class="mt-edit-h">Trackers</h5><div class="se-rows" id="lvTr">${(L.trackers || []).map(row).join('')}</div>
+    <button type="button" class="se-add" id="lvAdd">＋ Add a tracker</button>`,
+  'Save live state', async r => {
+    const trackers = $$('[data-track]', r).map(el => {
+      const g = k => $(`[data-k="${k}"]`, el).value.trim();
+      return { name: g('name'), value: +g('value') || 0, ...(g('max') !== '' ? { max: +g('max') } : {}) };
+    }).filter(t => t.name);
+    const { error } = await supa.rpc('sw_set_live', { p_user: uid, p_patch: { overdrive: $('#lvOd', r).value, scene_style: $('#lvSt', r).value || null, trackers } });
+    if (error) { toast(sqlMsg(error), 'error'); return false; }
+    viewTranscript(uid);
+  });
+  $('#lvAdd', root).addEventListener('click', () => { $('#lvTr', root).insertAdjacentHTML('beforeend', row({})); $('#lvTr [data-track]:last-child input', root).focus(); });
+  $('#lvTr', root).addEventListener('click', e => { if (e.target.closest('[data-rm]')) e.target.closest('[data-track]').remove(); });
+}
+
+/** Rerolls the GM has granted, at the top of the player's own pages. */
+async function showRerolls(after) {
+  const { data } = await supa.from('sw_rolls').select('*').eq('user_id', me.id).eq('reroll_state', 'granted').order('created_at');
+  if (!data?.length) return;
+  $('.mt-rerolls', main)?.remove();
+  main.insertAdjacentHTML('afterbegin', `<div class="mt-rerolls">${data.map(r => `<div><span>The GM granted you a reroll on <b>${esc(r.label)} ${r.best_total}</b>. The better total is kept.</span>
+    <button type="button" class="mt-btn" data-reroll="${esc(r.id)}">Reroll</button></div>`).join('')}</div>`);
+  $$('[data-reroll]', main).forEach(b => b.addEventListener('click', () => {
+    const r = data.find(x => x.id === b.dataset.reroll);
+    openRoller({ me, kind: r.context_kind, title: 'Reroll ' + r.label, options: [r.trait], fixedMod: r.modifier,
+      rollFn: async () => { const { data: d, error } = await supa.rpc('sw_reroll', { p_roll: r.id }); if (error) throw error; return d; },
+      onDone: after });
   }));
 }
 
@@ -790,11 +903,13 @@ function openPersonalEditor(uid, pv) {
 
 /** Pulls traits, edges, hindrances etc. out of free text. */
 function parseStatBlock(text, base) {
+  const built = fromBuilder(text, base);
+  if (built) return { sheet: built.sheet, found: { attrs: [], skills: [], other: built.found } };
   const out = structuredClone(base);
   const found = { attrs: [], skills: [], other: [] };
   const lines = String(text || '').split(/\n/);
   const listLine = /^\s*(edges?|boosts?(?:\s*\/\s*edges)?|hindrances?|gear|suits?)\s*[:\-]\s*(.+)$/i;
-  const numLine = /\b(bennies|benny|wounds?|fatigue|pace|parry|toughness|armor|attribute points|skill points|power level|level)\s*[:=]?\s*(-?\d+)/gi;
+  const numLine = /\b(pace|parry|toughness|armor|attribute points|skill points|power level|level)\s*[:=]?\s*(-?\d+)/gi;
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) continue;
@@ -814,6 +929,17 @@ function parseStatBlock(text, base) {
     }
     const pm = line.match(/^\s*power\s*[:\-]\s*(.+)$/i);
     if (pm) { out.power = { ...(out.power || {}), name: pm[1].trim() }; found.other.push('Power'); continue; }
+
+    const hm = line.match(/^\s*(archetype|style|hero name|hero)\s*[:\-]\s*(.+)$/i);
+    if (hm) {
+      const k = hm[1].toLowerCase(), v = hm[2].trim(), low = v.toLowerCase();
+      const id = Object.keys(ARCHETYPES).find(a => a === low || ARCHETYPES[a].name.toLowerCase() === low);
+      out.hero = { ...(out.hero || {}) };
+      if (k === 'archetype') { if (id) { out.hero.archetype = id; found.other.push(ARCHETYPES[id].name); } }
+      else if (k === 'style') { if (STYLES[low]) { out.hero.style = low; found.other.push(STYLES[low].name); } }
+      else { out.hero.hero_name = v; found.other.push('Hero name'); }
+      continue;
+    }
 
     // Traits: "Agility d6", "Fighting: d8+1", "Common Knowledge (Smarts) d6"
     const traitRe = /([A-Za-z][A-Za-z' ]*?)\s*(?:\(([A-Za-z]+)\))?\s*[:\-]?\s*d(4|6|8|10|12)(?:\s*\+\s*(\d+))?/gi;
@@ -838,10 +964,7 @@ function parseStatBlock(text, base) {
     let n;
     while ((n = numLine.exec(line))) {
       const k = n[1].toLowerCase(), v = +n[2];
-      if (k.startsWith('benn')) out.bennies = v;
-      else if (k.startsWith('wound')) out.wounds = v;
-      else if (k === 'fatigue') out.fatigue = v;
-      else if (k === 'attribute points') out.attr_points = v;
+      if (k === 'attribute points') out.attr_points = v;
       else if (k === 'skill points') out.skill_points = v;
       else if (k === 'power level' || k === 'level') out.power = { ...(out.power || {}), level: v };
       else out.derived = { ...(out.derived || {}), [k]: v };
@@ -874,7 +997,6 @@ function openQuickEntry(uid, current, isNew) {
       <div class="qe-row"><span>${esc(k.name)} <small>${esc(cap(k.attr || ''))}</small></span>
         <div class="qe-dice">${chips(i, k.die, 'qs')}<input type="number" class="qe-mod" data-qmod="${i}" value="${k.mod || 0}" min="0" max="5" title="d12+ bonus">
         <button type="button" class="qe-x" data-qdel="${i}" title="Remove">✕</button></div></div>`).join('');
-    $('#qeBennies', root).textContent = draft.bennies;
   };
   root.innerHTML = `
     <div class="scrim"><div class="modal modal-wide mt-modal qe" role="dialog" aria-modal="true">
@@ -882,8 +1004,8 @@ function openQuickEntry(uid, current, isNew) {
       <div class="modal-body">
         <div class="qe-grid">
           <div>
-            <h5 class="mt-edit-h">Paste a stat block</h5>
-            <textarea id="qePaste" rows="9" placeholder="Agility d6, Smarts d8, Spirit d6, Strength d4, Vigor d6&#10;Skills: Athletics d6, Fighting d6, Notice d8, Shooting d8, Focus d10&#10;Edges: Alertness, Quick&#10;Hindrances: Curious (Major), Loyal (Minor)&#10;Power: Kinetic Pulse&#10;Bennies 3, Pace 6"></textarea>
+            <h5 class="mt-edit-h">Paste a stat block, or a builder export</h5>
+            <textarea id="qePaste" rows="9" placeholder="Agility d6, Smarts d8, Spirit d6, Strength d4, Vigor d6&#10;Skills: Athletics d6, Fighting d6, Notice d8, Shooting d8, Focus d10&#10;Edges: Alertness, Quick&#10;Hindrances: Curious (Major), Loyal (Minor)&#10;Power: Kinetic Pulse&#10;Archetype: Shadow&#10;Pace 6"></textarea>
             <div class="qe-found" id="qeFound"><small class="muted">Anything recognised shows up here and on the right.</small></div>
           </div>
           <div>
@@ -893,8 +1015,7 @@ function openQuickEntry(uid, current, isNew) {
             <div id="qeSkills"></div>
             <div class="qe-add"><select id="qeAddSkill"><option value="">＋ Add a skill…</option>
               <option value="__custom">✦ Custom trait…</option>
-              ${Object.keys(SKILLS).map(k => `<option>${esc(k)}</option>`).join('')}</select>
-              <span class="mt-stepper">Bennies <button data-b="-1">−</button><b id="qeBennies"></b><button data-b="1">+</button></span></div>
+              ${Object.keys(SKILLS).map(k => `<option>${esc(k)}</option>`).join('')}</select></div>
           </div>
         </div>
         <div id="qeMsg"></div>
@@ -920,7 +1041,6 @@ function openQuickEntry(uid, current, isNew) {
     if (b.dataset.qa) { draft.attributes[b.dataset.qa] = { ...(draft.attributes[b.dataset.qa] || {}), die: +b.dataset.die }; paint(); }
     else if (b.dataset.qs != null) { draft.skills[+b.dataset.qs].die = +b.dataset.die; paint(); }
     else if (b.dataset.qdel != null) { draft.skills.splice(+b.dataset.qdel, 1); paint(); }
-    else if (b.dataset.b) { draft.bennies = Math.max(0, draft.bennies + +b.dataset.b); paint(); }
     else return;
     base = structuredClone(draft);
   });
@@ -942,19 +1062,23 @@ function openQuickEntry(uid, current, isNew) {
 }
 
 async function saveSheet(uid, s) {
+  // Wounds, Fatigue and the live state are left out on purpose: they change
+  // during play, and saving a build must not put old numbers back.
   const row = {
     user_id: uid, attributes: s.attributes, skills: s.skills, attr_points: +s.attr_points || 0,
-    skill_points: +s.skill_points || 0, derived: s.derived || {}, power: s.power || {}, edges: s.edges || [],
-    hindrances: s.hindrances || [], gear: s.gear || [], suits: s.suits || [], bennies: +s.bennies || 0,
-    wounds: +s.wounds || 0, fatigue: +s.fatigue || 0, updated_at: new Date().toISOString()
+    skill_points: +s.skill_points || 0, derived: s.derived || {}, power: s.power || {}, hero: s.hero || {}, edges: s.edges || [],
+    hindrances: s.hindrances || [], gear: s.gear || [], suits: s.suits || [], updated_at: new Date().toISOString()
   };
   const { error } = await supa.from('sw_sheets').upsert(row);
   if (error) { toast(sqlMsg(error), 'error'); return false; }
-  if (!s.notes_locked && (s.gm_notes || '') !== (s.notes_saved || '')) {
-    const { error: noteErr } = await supa.from('sw_gm')
-      .upsert({ user_id: uid, notes: s.gm_notes || null, updated_at: new Date().toISOString() });
-    if (noteErr) { toast('The sheet saved, but your GM notes didn\'t: ' + noteErr.message, 'error'); return false; }
-    s.notes_saved = s.gm_notes || '';
+  if (!s.gm_locked && gmKey(s) !== s.gm_saved) {
+    const g = s.gm || {};
+    const { error: gmErr } = await supa.from('sw_gm').upsert({
+      user_id: uid, notes: s.gm_notes || null, tier: +g.tier || null, stage: g.stage || null, overcap: g.overcap || null,
+      flaw_levels: +g.flaw_levels || 0, training: +g.training || 0, crucible: !!g.crucible, primed: !!g.primed,
+      notoriety: +g.notoriety || 0, wild_die: +g.wild_die || null, updated_at: new Date().toISOString() });
+    if (gmErr) { toast('The sheet saved, but the GM details didn\'t: ' + sqlMsg(gmErr), 'error'); return false; }
+    s.gm_saved = gmKey(s);
   }
   toast('Sheet saved.', 'ok');
   return true;
@@ -964,111 +1088,228 @@ async function saveSheet(uid, s) {
 /*  GM: the full sheet editor                                         */
 /* ------------------------------------------------------------------ */
 
+let editorTab = 'traits';
+
 function openSheetEditor(uid, current, isNew) {
   const root = $('#modalRoot');
   const s = structuredClone({ ...blankSheet(uid), ...current });
   s.power = { abilities: [], ...(s.power || {}) };
-  const dsel = (val, attrs) => `<select ${attrs}>${DIES.map(d => `<option value="${d}" ${+val === d ? 'selected' : ''}>d${d}</option>`).join('')}</select>`;
-  const rowsEd = (field, cols) => `
-    <div class="se-rows" data-rows="${field}">
-      ${(field === 'abilities' ? s.power.abilities : s[field]).map((r, i) => `
-        <div class="se-row" data-i="${i}">${cols.map(([k, ph, w]) => k === 'severity'
-          ? `<select data-k="severity"><option ${r.severity === 'Minor' ? 'selected' : ''}>Minor</option><option ${r.severity === 'Major' ? 'selected' : ''}>Major</option></select>`
-          : `<input type="text" data-k="${k}" value="${esc(r[k] ?? '')}" placeholder="${esc(ph)}" style="flex:${w}">`).join('')}
-          <button type="button" class="qe-x" data-rmrow>✕</button></div>`).join('')}
-      <button type="button" class="se-add" data-addrow="${field}">＋ Add</button>
-    </div>`;
+  s.hero = s.hero || {}; s.gm = s.gm || {};
+  const d = s.derived || {}, od = s.hero.overdrive || {}, fl = s.hero.flaw || {}, g = s.gm;
+  const opts = (list, val) => list.map(([v, l]) => `<option value="${esc(v)}" ${String(val ?? '') === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('');
+
+  /* One trait: a chip for each die, then the bonus past the die. */
+  const trait = (label, t, attr, extra = '') => `
+    <div class="se-trait" ${attr}><span>${label}</span>
+      <div class="qe-dice" role="group" aria-label="${esc(label)} die">${DIES.map(n => `<button type="button" class="qe-die ${(+t.die || 4) === n ? 'on' : ''}" data-die="${n}" aria-pressed="${(+t.die || 4) === n}">d${n}</button>`).join('')}</div>
+      <label class="se-bonus" title="Bonus added to the die">+<input type="number" min="0" max="9" data-mod value="${+t.mod || 0}" aria-label="${esc(label)} bonus"></label>${extra}</div>`;
+  const skillRow = k => trait(esc(k.name), k, `data-skill="${esc(JSON.stringify({ name: k.name, attr: k.attr, ...(k.custom ? { custom: true } : {}) }))}"`,
+    `<button type="button" class="qe-x" data-rmskill aria-label="Remove ${esc(k.name)}">✕</button>`);
+
   const COLS = {
     edges: [['name', 'Edge', 1], ['desc', 'What it does', 2]],
     hindrances: [['name', 'Hindrance', 1], ['severity'], ['desc', 'Notes', 2]],
     gear: [['name', 'Item', 1], ['notes', 'Notes', 2]],
-    suits: [['name', 'Suit', 1], ['notes', 'Notes', 2]],
-    abilities: [['name', 'Ability', 2], ['level', 'Lv', .4], ['desc', 'Description', 3]]
+    suits: [['name', 'Suit', 1], ['notes', 'Notes', 2]]
   };
-  const d = s.derived || {};
+  const listRow = (field, r) => `<div class="se-row" data-row>${COLS[field].map(([k, ph, w]) => k === 'severity'
+    ? `<select data-k="severity" aria-label="Severity">${opts([['Minor', 'Minor'], ['Major', 'Major']], r.severity || 'Minor')}</select>`
+    : `<input type="text" data-k="${k}" value="${esc(r[k] ?? '')}" placeholder="${esc(ph)}" aria-label="${esc(ph)}" style="flex:${w}">`).join('')}
+    <button type="button" class="qe-x" data-rmrow aria-label="Remove">✕</button></div>`;
+  const abilityRow = a => `<div class="se-ability" data-row>
+    <div class="se-row"><input type="text" data-k="name" value="${esc(a.name || '')}" placeholder="Ability name" aria-label="Ability name" style="flex:3">
+      <label class="se-lv">Level <input type="number" min="0" max="20" data-k="level" value="${esc(String(a.level ?? '').match(/\d+/)?.[0] || '')}"></label>
+      <button type="button" class="qe-x" data-rmrow aria-label="Remove ability">✕</button></div>
+    <div class="se-row"><select data-k="type" aria-label="Type"><option value="">Type…</option>${opts([...new Set([...ABILITY_TYPES, ...(a.type ? [a.type] : [])])].map(t => [t, t]), a.type)}</select>
+      <input type="text" data-k="range" value="${esc(a.range || '')}" placeholder="Range" aria-label="Range" style="flex:1">
+      <label class="se-check"><input type="checkbox" data-k="signature" ${a.signature ? 'checked' : ''}> Signature</label></div>
+    <textarea data-k="desc" rows="2" placeholder="What it does" aria-label="What it does">${esc(a.desc || '')}</textarea>
+    <input type="text" data-k="weakness" value="${esc(a.weakness || '')}" placeholder="Weakness, if it has one" aria-label="Weakness"></div>`;
+  const rowsEd = (field, label) => `<h5 class="mt-edit-h">${label}</h5><div class="se-rows" data-rows="${field}">${(s[field] || []).map(r => listRow(field, r)).join('')}</div>
+    <button type="button" class="se-add" data-addrow="${field}">＋ Add</button>`;
+  const text = (id, label, val, ph = '', hint = '') => `<div class="field"><label for="${id}">${label}</label><input type="text" id="${id}" value="${esc(val || '')}" placeholder="${esc(ph)}">${hint}</div>`;
+  const lockd = s.gm_locked ? 'disabled' : '';
+  const TABS = [['traits', 'Traits'], ['hero', 'Hero and power'], ['edges', 'Edges and gear'], ['gm', 'GM only']];
+
   root.innerHTML = `
-    <div class="scrim"><div class="modal modal-wide mt-modal se" role="dialog" aria-modal="true">
-      <div class="modal-head"><h3>✎ ${esc(nameOf(uid))}'s sheet</h3><button class="icon-btn" data-x>✕</button></div>
+    <div class="scrim"><div class="modal modal-wide mt-modal se" role="dialog" aria-modal="true" aria-label="Sheet editor">
+      <div class="modal-head"><h3>✎ ${esc(nameOf(uid))}'s sheet</h3><button class="icon-btn" data-x aria-label="Close">✕</button></div>
+      <div class="se-tabs">${TABS.map(([k, l]) => `<button type="button" data-setab="${k}">${l}</button>`).join('')}</div>
       <div class="modal-body">
-        <div class="se-grid">
+        <div class="se-pane se-grid" data-pane="traits">
           <section>
-            <h5 class="mt-edit-h">Attributes <label class="se-inline">points <input type="number" id="seAP" value="${s.attr_points}"></label></h5>
-            ${ATTRS.map(a => `<div class="se-trait"><span>${cap(a)}</span>${dsel(s.attributes[a]?.die, `data-attr="${a}"`)}
-              <input type="number" min="0" max="5" data-attrmod="${a}" value="${s.attributes[a]?.mod || 0}" title="d12+ bonus"></div>`).join('')}
-            <h5 class="mt-edit-h">Skills <label class="se-inline">points <input type="number" id="seSP" value="${s.skill_points}"></label></h5>
-            <div id="seSkills">${s.skills.map((k, i) => `<div class="se-trait" data-si="${i}"><span>${esc(k.name)}</span>
-              ${dsel(k.die, `data-sdie="${i}"`)}<input type="number" min="0" max="5" data-smod="${i}" value="${k.mod || 0}">
-              <button type="button" class="qe-x" data-sdel="${i}">✕</button></div>`).join('')}</div>
-            <select id="seAddSkill"><option value="">＋ Add a skill…</option><option value="__custom">✦ Custom trait…</option>${Object.keys(SKILLS).map(k => `<option>${esc(k)}</option>`).join('')}</select>
-            <h5 class="mt-edit-h">Status</h5>
-            <div class="se-nums">
-              <label>Bennies <input type="number" id="seBen" min="0" value="${s.bennies}"></label>
-              <label>Wounds <input type="number" id="seWou" min="0" max="6" value="${s.wounds}"></label>
-              <label>Fatigue <input type="number" id="seFat" min="0" max="5" value="${s.fatigue}"></label>
-            </div>
-            <h5 class="mt-edit-h">Derived <small class="muted">(leave blank to calculate)</small></h5>
+            <h5 class="mt-edit-h">Attributes <label class="se-inline">points left <input type="number" id="seAP" value="${s.attr_points || 0}"></label></h5>
+            ${ATTRS.map(a => trait(cap(a), s.attributes[a] || {}, `data-attr="${a}"`)).join('')}
+            <h5 class="mt-edit-h">Derived <small class="muted">leave blank to calculate</small></h5>
             <div class="se-nums">
               ${[['parry', 'Parry'], ['toughness', 'Toughness'], ['armor', 'Armor'], ['pace', 'Pace'], ['dash', 'Dash'], ['encumbrance', 'Encumbrance'], ['carry', 'Max carry']]
                 .map(([k, l]) => `<label>${l} <input type="text" data-der="${k}" value="${esc(d[k] ?? '')}" placeholder="${esc(derivedOf({ ...s, derived: {} })[k] ?? '')}"></label>`).join('')}
             </div>
           </section>
           <section>
-            <h5 class="mt-edit-h">Power</h5>
-            <div class="se-nums">
-              <label style="flex:3">Name <input type="text" id="sePow" value="${esc(s.power.name || '')}"></label>
-              <label>Level <input type="number" id="sePowL" value="${esc(s.power.level ?? 1)}"></label>
+            <h5 class="mt-edit-h">Skills <label class="se-inline">points left <input type="number" id="seSP" value="${s.skill_points || 0}"></label></h5>
+            <div id="seSkills">${s.skills.map(skillRow).join('')}</div>
+            <select id="seAddSkill" aria-label="Add a skill"><option value="">＋ Add a skill…</option><option value="__custom">✦ Custom trait…</option>${Object.keys(SKILLS).map(k => `<option>${esc(k)}</option>`).join('')}</select>
+          </section>
+        </div>
+
+        <div class="se-pane se-grid" data-pane="hero">
+          <section>
+            ${text('seHero', 'Hero name', s.hero.hero_name)}
+            <div class="se-two">
+              <div class="field"><label for="seArch">Archetype</label><select id="seArch"><option value="">Not set</option>${opts(Object.entries(ARCHETYPES).map(([k, v]) => [k, v.name]), s.hero.archetype)}</select></div>
+              <div class="field"><label for="seStyle">Style</label><select id="seStyle"><option value="">From the archetype</option>${opts(Object.entries(STYLES).map(([k, v]) => [k, v.name]), s.hero.style)}</select></div>
             </div>
-            ${rowsEd('abilities', COLS.abilities)}
-            <div class="field"><label>Trigger</label><input type="text" id="seTrig" value="${esc(s.power.trigger || '')}"></div>
-            <div class="field"><label>Tells</label><input type="text" id="seTells" value="${esc(s.power.tells || '')}"></div>
-            <div class="field"><label>Weaknesses</label><input type="text" id="seWeak" value="${esc(s.power.weaknesses || '')}"></div>
-            <h5 class="mt-edit-h">Boosts / Edges</h5>${rowsEd('edges', COLS.edges)}
-            <h5 class="mt-edit-h">Hindrances</h5>${rowsEd('hindrances', COLS.hindrances)}
-            <h5 class="mt-edit-h">Gear</h5>${rowsEd('gear', COLS.gear)}
-            <h5 class="mt-edit-h">Suits</h5>${rowsEd('suits', COLS.suits)}
-            <div class="field"><label>GM notes <span class="muted">(only you)</span></label><textarea id="seNotes" rows="3" ${s.notes_locked ? 'readonly' : ''}>${esc(s.gm_notes || '')}</textarea>${s.notes_locked ? `<small class="muted">${esc(s.notes_locked)}</small>` : ''}</div>
+            <h5 class="mt-edit-h">Overdrive</h5>
+            ${text('seOdName', 'Move name', od.name, ARCHETYPES[s.hero.archetype]?.overdrive[0] || 'Unleashed')}
+            <div class="field"><label for="seOdDesc">What it does</label><textarea id="seOdDesc" rows="2" placeholder="Blank uses the archetype's">${esc(od.desc || '')}</textarea></div>
+            ${text('seOdCost', 'What it costs now', od.cost, 'Takes your action and 1 Fatigue', '<small class="muted">The player sees this. Setting a Tier fills it in.</small>')}
+            <h5 class="mt-edit-h">Awakening Flaw</h5>
+            <div class="se-row"><input type="text" id="seFlaw" value="${esc(fl.name || '')}" placeholder="Name" aria-label="Flaw name" style="flex:2">
+              <select id="seFlawSev" aria-label="Flaw severity">${opts([['', '—'], ['Minor', 'Minor'], ['Major', 'Major']], fl.severity)}</select></div>
+            <textarea id="seFlawDesc" rows="2" placeholder="How it shows up" aria-label="Flaw description">${esc(fl.desc || '')}</textarea>
+          </section>
+          <section>
+            <div class="se-two">${text('sePow', 'Power', s.power.name)}${text('seTrig', 'Trigger', s.power.trigger)}</div>
+            <h5 class="mt-edit-h">Abilities <span class="se-count" data-levels></span></h5>
+            <div class="se-rows" data-rows="abilities">${s.power.abilities.map(abilityRow).join('')}</div>
+            <button type="button" class="se-add" data-addrow="abilities">＋ Add an ability</button>
+            <h5 class="mt-edit-h">Whole power</h5>
+            ${text('seTells', 'Tells', s.power.tells)}${text('seWeak', 'Weaknesses', s.power.weaknesses)}
+          </section>
+        </div>
+
+        <div class="se-pane se-grid" data-pane="edges">
+          <section>${rowsEd('edges', 'Boosts / Edges')}${rowsEd('hindrances', 'Hindrances')}</section>
+          <section>${rowsEd('gear', 'Gear')}${rowsEd('suits', 'Suits')}</section>
+        </div>
+
+        <div class="se-pane se-grid" data-pane="gm">
+          <section>
+            ${s.gm_locked ? `<p class="gm-line warn">${esc(s.gm_locked)}</p>` : ''}
+            <fieldset class="se-gm" ${lockd}>
+              <div class="se-two">
+                <div class="field"><label for="gmTier">Tier</label><select id="gmTier"><option value="">Not set</option>${opts(Array.from({ length: 10 }, (_, i) => [i + 1, 'Tier ' + (i + 1)]), g.tier)}</select></div>
+                <div class="field"><label for="gmStage">Stage</label><select id="gmStage">${opts([['', 'Not set'], ['A', 'Stage A'], ['B', 'Stage B']], g.stage)}</select></div>
+                <div class="field"><label for="gmOver">Over-cap trait</label><input type="text" id="gmOver" list="gmOverList" value="${esc(g.overcap || '')}" placeholder="Focus"><datalist id="gmOverList">${[...ATTRS.map(cap), ...s.skills.map(k => k.name)].map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
+                <div class="field"><label for="gmWild">Wild Die</label><select id="gmWild">${opts([['', 'Follow the Tier'], ...DIES.map(n => [n, 'd' + n])], g.wild_die)}</select></div>
+                <div class="field"><label for="gmFlaw">Flaw Levels</label><input type="number" id="gmFlaw" min="0" max="9" value="${+g.flaw_levels || 0}"></div>
+                <div class="field"><label for="gmTrain">Trained Levels</label><input type="number" id="gmTrain" min="0" max="40" value="${+g.training || 0}"></div>
+                <div class="field"><label for="gmNoto">Notoriety</label><input type="number" id="gmNoto" min="0" value="${+g.notoriety || 0}"></div>
+              </div>
+              <label class="se-check"><input type="checkbox" id="gmCruc" ${g.crucible ? 'checked' : ''}> Used this semester's Crucible</label>
+              <label class="se-check"><input type="checkbox" id="gmPrimed" ${g.primed ? 'checked' : ''}> Primed for a Breakthrough</label>
+            </fieldset>
+          </section>
+          <section>
+            <h5 class="mt-edit-h">Build check</h5><div id="seCheck"></div>
+            <div class="field"><label for="seNotes">GM notes</label><textarea id="seNotes" rows="8" ${lockd}>${esc(s.gm_notes || '')}</textarea></div>
           </section>
         </div>
       </div>
-      <div class="modal-foot"><button class="btn btn-ghost" data-x>Cancel</button><button class="btn btn-primary" id="seSave">${isNew ? 'Create sheet' : 'Save sheet'}</button></div>
+      <div class="modal-foot"><span class="se-count" data-levels></span><span class="grow"></span><button class="btn btn-ghost" data-x>Cancel</button><button class="btn btn-primary" id="seSave">${isNew ? 'Create sheet' : 'Save sheet'}</button></div>
     </div></div>`;
   const close = () => { root.innerHTML = ''; };
   $$('[data-x]', root).forEach(b => b.addEventListener('click', close));
+  const showTab = k => {
+    editorTab = k;
+    $$('[data-setab]', root).forEach(b => { b.classList.toggle('on', b.dataset.setab === k); b.setAttribute('aria-pressed', b.dataset.setab === k); });
+    $$('[data-pane]', root).forEach(p => { p.hidden = p.dataset.pane !== k; });
+    $('.modal-body', root).scrollTop = 0;
+  };
+  showTab(editorTab);
 
+  const val = id => $(id, root).value.trim();
+  const dieOf = r => ({ die: +$('.qe-die.on', r).dataset.die, mod: +$('[data-mod]', r).value || 0 });
+  const rows = field => $$(`[data-rows="${field}"] [data-row]`, root).map(r => Object.fromEntries($$('[data-k]', r)
+    .map(i => [i.dataset.k, i.type === 'checkbox' ? i.checked : i.value.trim()]))).filter(r => r.name);
   const collect = () => {
-    ATTRS.forEach(a => { s.attributes[a] = { die: +$(`[data-attr="${a}"]`, root).value, mod: +$(`[data-attrmod="${a}"]`, root).value || 0 }; });
-    s.skills = $$('#seSkills [data-si]', root).map(r => {
-      const i = +r.dataset.si, k = s.skills[i];
-      return { ...k, die: +$(`[data-sdie="${i}"]`, r).value, mod: +$(`[data-smod="${i}"]`, r).value || 0 };
-    });
-    s.attr_points = +$('#seAP', root).value || 0; s.skill_points = +$('#seSP', root).value || 0;
-    s.bennies = +$('#seBen', root).value || 0; s.wounds = +$('#seWou', root).value || 0; s.fatigue = +$('#seFat', root).value || 0;
+    $$('[data-attr]', root).forEach(r => { s.attributes[r.dataset.attr] = dieOf(r); });
+    s.skills = $$('#seSkills [data-skill]', root).map(r => ({ ...JSON.parse(r.dataset.skill), ...dieOf(r) }));
+    s.attr_points = +val('#seAP') || 0; s.skill_points = +val('#seSP') || 0;
     s.derived = {};
     $$('[data-der]', root).forEach(i => { const v = i.value.trim(); if (v !== '') s.derived[i.dataset.der] = isNaN(+v) ? v : +v; });
-    const rows = field => $$(`[data-rows="${field}"] .se-row`, root).map(r => Object.fromEntries($$('[data-k]', r).map(i => [i.dataset.k, i.value.trim()])))
-      .filter(r => r.name);
-    s.power = { name: $('#sePow', root).value.trim(), level: +$('#sePowL', root).value || 1, abilities: rows('abilities'),
-      trigger: $('#seTrig', root).value.trim(), tells: $('#seTells', root).value.trim(), weaknesses: $('#seWeak', root).value.trim() };
+    s.power = { ...s.power, name: val('#sePow'), abilities: rows('abilities'), trigger: val('#seTrig'), tells: val('#seTells'), weaknesses: val('#seWeak') };
+    s.hero = { ...s.hero, hero_name: val('#seHero'), archetype: val('#seArch'), style: val('#seStyle'),
+      overdrive: { name: val('#seOdName'), desc: val('#seOdDesc'), cost: val('#seOdCost') },
+      flaw: { name: val('#seFlaw'), severity: val('#seFlawSev'), desc: val('#seFlawDesc') } };
     ['edges', 'hindrances', 'gear', 'suits'].forEach(f => { s[f] = rows(f); });
-    if (!s.notes_locked) s.gm_notes = $('#seNotes', root).value.trim();
+    if (!s.gm_locked) {
+      s.gm_notes = val('#seNotes');
+      s.gm = { tier: +val('#gmTier') || null, stage: val('#gmStage') || null, overcap: val('#gmOver') || null, wild_die: +val('#gmWild') || null,
+        flaw_levels: +val('#gmFlaw') || 0, training: +val('#gmTrain') || 0, notoriety: +val('#gmNoto') || 0,
+        crucible: $('#gmCruc', root).checked, primed: $('#gmPrimed', root).checked };
+    }
   };
-  root.addEventListener('click', (e) => {
+  const recheck = () => {
+    collect();
+    const c = checkOf(s), used = s.power.abilities.reduce((n, a) => n + (+a.level || 0), 0);
+    $$('[data-levels]', root).forEach(el => {
+      el.textContent = `${used}${c?.have != null ? ` of ${c.have}` : ''} Levels${c?.warnings.length ? ` · ${c.warnings.length} to check` : ''}`;
+      el.classList.toggle('warn', !!c?.warnings.length);
+    });
+    $('#seCheck', root).innerHTML = !s.gm.tier ? '<p class="muted">Set a Tier to check this build against it.</p>'
+      : !c ? '<p class="muted">There are no numbers for this Tier yet. Add them on the GM page, under Tier numbers.</p>'
+      : c.warnings.length ? `<ul class="gm-warn">${c.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul><p class="muted">These are only warnings. You can save anyway.</p>`
+      : '<p class="se-ok">✓ Inside every limit.</p>';
+  };
+  recheck();
+
+  root.querySelector('.modal').addEventListener('input', recheck);
+  root.querySelector('.modal').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.sdel != null) { collect(); s.skills.splice(+b.dataset.sdel, 1); openSheetEditor(uid, s, isNew); }
-    else if (b.dataset.addrow) { collect(); (b.dataset.addrow === 'abilities' ? s.power.abilities : s[b.dataset.addrow]).push({ name: ' ' }); openSheetEditor(uid, s, isNew); }
-    else if (b.hasAttribute('data-rmrow')) b.closest('.se-row').remove();
+    if (b.dataset.setab) return showTab(b.dataset.setab);
+    if (b.dataset.die) $$('.qe-die', b.parentElement).forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+    else if (b.hasAttribute('data-rmskill')) b.closest('[data-skill]').remove();
+    else if (b.hasAttribute('data-rmrow')) b.closest('[data-row]').remove();
+    else if (b.dataset.addrow) {
+      const f = b.dataset.addrow, box = $(`[data-rows="${f}"]`, root);
+      box.insertAdjacentHTML('beforeend', f === 'abilities' ? abilityRow({ level: 1 }) : listRow(f, {}));
+      box.lastElementChild.querySelector('input').focus();
+    } else return;
+    recheck();
   });
   $('#seAddSkill', root).addEventListener('change', (e) => {
-    const t = pickTrait(e.target.value); if (!t) { e.target.value = ''; return; }
-    collect();
-    if (!s.skills.some(k => k.name.toLowerCase() === t.name.toLowerCase())) s.skills.push({ ...t, die: 4, mod: 0 });
-    openSheetEditor(uid, s, isNew);
+    const t = pickTrait(e.target.value); e.target.value = '';
+    if (!t || s.skills.some(k => k.name.toLowerCase() === t.name.toLowerCase())) return;
+    $('#seSkills', root).insertAdjacentHTML('beforeend', skillRow({ ...t, die: 4, mod: 0 }));
+    recheck();
   });
+  $('#seArch', root).addEventListener('change', (e) => { $('#seOdName', root).placeholder = ARCHETYPES[e.target.value]?.overdrive[0] || 'Unleashed'; });
+  // A new Tier brings its own Overdrive cost, unless the GM wrote a custom one.
+  $('#gmTier', root).addEventListener('change', (e) => {
+    const box = $('#seOdCost', root), lines = (tierCache || []).map(t => t.overdrive).filter(Boolean);
+    const next = (tierCache || []).find(t => t.tier === +e.target.value)?.overdrive;
+    if (next && (!box.value.trim() || lines.includes(box.value.trim()))) { box.value = next; toast('Overdrive cost updated to match.', 'ok'); }
+    recheck();
+  });
+  // Flaw severity sets how many extra Levels it's worth.
+  $('#seFlawSev', root).addEventListener('change', (e) => { if (!s.gm_locked) { $('#gmFlaw', root).value = { Minor: 1, Major: 2 }[e.target.value] || 0; recheck(); } });
   $('#seSave', root).addEventListener('click', async (e) => {
-    collect();
-    e.currentTarget.disabled = true;
-    if (await saveSheet(uid, s)) { close(); route(); } else e.currentTarget.disabled = false;
+    const b = e.currentTarget; collect(); b.disabled = true;
+    if (await saveSheet(uid, s)) { close(); route(); } else b.disabled = false;
   });
+}
+
+/** GM: the numbers behind each Tier. Only the GM's account can read them. */
+async function openTiers() {
+  const have = new Map((await tierRows(true)).map(t => [t.tier, t]));
+  const COL = [['levels_base', 'Levels'], ['levels_ceiling', 'Ceiling'], ['max_ability', 'Max ability'], ['cap_die', 'Trait cap d'], ['cap_mod', 'Cap +'], ['wild_die', 'Wild Die d']];
+  const { root } = popup('Tier numbers', `<p class="muted">These drive the build warnings and each character's Wild Die. Players can't read them.</p>
+    <div class="tn-wrap"><table class="tn"><thead><tr><th>Tier</th>${COL.map(c => `<th>${c[1]}</th>`).join('')}<th>Overdrive cost line</th></tr></thead>
+    <tbody>${Array.from({ length: 10 }, (_, i) => { const t = have.get(i + 1) || {}; return `<tr data-tier="${i + 1}"><th>${i + 1}</th>
+      ${COL.map(([k, l]) => `<td><input type="number" data-k="${k}" value="${esc(t[k] ?? '')}" aria-label="Tier ${i + 1} ${l}"></td>`).join('')}
+      <td><input type="text" data-k="overdrive" value="${esc(t.overdrive || '')}" aria-label="Tier ${i + 1} Overdrive cost line"></td></tr>`; }).join('')}</tbody></table></div>`,
+  'Save numbers', async r => {
+    const out = $$('[data-tier]', r).map(tr => ({ tier: +tr.dataset.tier, ...Object.fromEntries($$('[data-k]', tr).map(i => {
+      const v = i.value.trim(); return [i.dataset.k, i.type === 'number' ? (v === '' ? (i.dataset.k === 'cap_mod' ? 0 : null) : +v) : v || null]; })) }));
+    const bad = out.find(t => [t.cap_die, t.wild_die].some(n => n != null && !DIES.includes(n)));
+    if (bad) { toast(`Tier ${bad.tier}: dice have to be 4, 6, 8, 10 or 12.`, 'error'); return false; }
+    const { error } = await supa.from('sw_tiers').upsert(out);
+    if (error) { toast(sqlMsg(error), 'error'); return false; }
+    await tierRows(true); toast('Tier numbers saved.', 'ok');
+  });
+  root.querySelector('.mt-pop').classList.add('wide');
 }
 
 /* ------------------------------------------------------------------ */
@@ -1085,7 +1326,7 @@ async function freeTimeData(uid) {
     supa.from('ft_reputation').select('level').eq('user_id', uid).maybeSingle(),
     term ? supa.from('ft_plans').select('*').eq('user_id', uid).eq('term_id', term.id).maybeSingle() : Promise.resolve({ data: null }),
     term ? supa.from('ft_weeks').select('*').eq('user_id', uid).eq('term_id', term.id).order('week') : Promise.resolve({ data: [] }),
-    supa.from('sw_sheets').select('attributes, skills, bennies').eq('user_id', uid).maybeSingle()
+    supa.from('sw_sheets').select('attributes, skills').eq('user_id', uid).maybeSingle()
   ]);
   const weekIds = (weeks || []).map(w => w.id);
   const { data: entries } = weekIds.length
@@ -1367,6 +1608,7 @@ async function viewFreeTime(uid) {
       <p class="ft-foot">Every entry needs a note on what your character did. Everyone starts each track at Rank 1.</p>
     </div>`;
 
+  if (own) showRerolls(() => viewFreeTime(uid));
   wirePlanner(D, uid);
   $('#ftEditWeek')?.addEventListener('click', async () => {
     draftWeek = Object.fromEntries((D.byWeek.get(thisWeek.id) || []).map(e => [e.track || e.connection_id, { points: e.points, note: e.note }]));
@@ -1534,7 +1776,7 @@ async function viewGM() {
   const term = (terms || []).find(t => t.active);
   const [{ data: weeks }, { data: sheets }, { data: reps }, { data: conns }, { data: rolls }] = await Promise.all([
     term ? supa.from('ft_weeks').select('*').eq('term_id', term.id).in('status', ['submitted', 'approved']).order('created_at') : Promise.resolve({ data: [] }),
-    supa.from('sw_sheets').select('user_id, bennies, wounds, updated_at'),
+    supa.from('sw_sheets').select('*'),
     supa.from('ft_reputation').select('*'),
     supa.from('ft_connections').select('*').eq('gate_cleared', false),
     supa.from('sw_rolls').select('*').order('created_at', { ascending: false }).limit(30)
@@ -1551,6 +1793,9 @@ async function viewGM() {
   const prog = new Map();
   (progRows || []).forEach(p => { if (!prog.has(p.user_id)) prog.set(p.user_id, {}); prog.get(p.user_id)[p.track] = p.boxes; });
   const sheetOf = new Map((sheets || []).map(s => [s.user_id, s]));
+  const { data: gmRows } = await supa.from('sw_gm').select('*');
+  const tierOf = new Map((gmRows || []).map(r => [r.user_id, r.tier]));
+  const { data: asks } = await supa.from('sw_rolls').select('*').eq('reroll_state', 'asked').order('created_at');
   const repOf = new Map((reps || []).map(r => [r.user_id, r.level]));
   const byWeek = new Map();
   (entries || []).forEach(e => { if (!byWeek.has(e.week_id)) byWeek.set(e.week_id, []); byWeek.get(e.week_id).push(e); });
@@ -1562,7 +1807,7 @@ async function viewGM() {
             const s = sheetOf.get(p.id);
             return `<tr data-cat="${esc(p.category_id || 'none')}">
               <td><a href="#profile/${esc(p.id)}" class="gm-who">${pic(p.id)}<span>${esc(nameOf(p.id))}${npcIds.has(p.id) ? '<span class="npc-tag">NPC</span>' : playerTag(p.id)}<small>@${esc(p.username)}</small></span></a></td>
-              <td>${s ? `<span class="gm-ok">✓</span> ● ${s.bennies}${s.wounds ? ` · 🩸${s.wounds}` : ''}` : '<span class="muted">—</span>'}</td>
+              <td>${s ? `<span class="gm-ok">✓</span> ${esc(archetypeOf(s)?.name || '')}${tierOf.get(p.id) ? ` <small class="muted">Tier ${tierOf.get(p.id)}</small>` : ''}${s.wounds ? ` · 🩸${s.wounds}` : ''}` : '<span class="muted">—</span>'}</td>
               <td><input type="text" class="gm-rep" data-rep="${esc(p.id)}" value="${esc(repOf.get(p.id) || '')}" placeholder="How they're seen" maxlength="200"></td>
               <td class="gm-acts"><button class="mt-btn" data-quick="${esc(p.id)}">⚡ Stats</button>
                 <a class="mt-btn ghost" href="#transcript/${esc(p.id)}">Sheet</a><a class="mt-btn ghost" href="#freetime/${esc(p.id)}">Free time</a></td>
@@ -1612,6 +1857,12 @@ async function viewGM() {
           || '<p class="mt-none">Nothing waiting.</p>'}
       </section>
 
+      ${asks?.length ? `<section class="ft-card gm-rerolls">
+        <h3>Rerolls asked for · ${asks.length}</h3>
+        ${asks.map(r => `<div class="gm-sub">${rollCard(r, { who: nameOf(r.user_id), compact: true })}
+          <div class="gm-acts"><button class="mt-btn" data-rrok="${esc(r.id)}">Grant the reroll</button><button class="mt-btn ghost" data-rrno="${esc(r.id)}">Decline</button></div></div>`).join('')}
+      </section>` : ''}
+
       ${pickErr ? '' : `<section class="ft-card gm-picks">
         <h3>Shop picks · ${(picks || []).length}</h3>
         ${(picks || []).map(q => `<div class="gm-mini">${pic(q.user_id)} <b>${esc(nameOf(q.user_id))}</b> · ${esc(q.item_name)}${q.choice ? ` <small>(${esc(q.choice)})</small>` : ''}
@@ -1633,7 +1884,7 @@ async function viewGM() {
       </section>
 
       <section class="ft-card gm-players">
-        <div class="ft-card-head"><h3>Characters</h3><button class="mt-btn ghost" id="gmAsk">🎲 Ask for a roll</button></div>
+        <div class="ft-card-head"><h3>Characters</h3><span class="gm-acts"><button class="mt-btn ghost" id="gmTiers">Tier numbers</button><button class="mt-btn ghost" id="gmAsk">🎲 Ask for a roll</button></span></div>
         ${filterBar(players(), catOf, 'mytime-gm', cats)}
         <table class="gm-table">
           <thead><tr><th>Character</th><th>Sheet</th><th>Reputation</th><th></th></tr></thead>
@@ -1668,7 +1919,14 @@ async function viewGM() {
   }));
   $$('[data-quick]', main).forEach(b => b.addEventListener('click', async () => {
     const s = await getSheet(b.dataset.quick);
-    openQuickEntry(b.dataset.quick, await withNotes(b.dataset.quick, s || blankSheet(b.dataset.quick)), !s);
+    openQuickEntry(b.dataset.quick, await withGm(b.dataset.quick, s || blankSheet(b.dataset.quick)), !s);
+  }));
+  $('#gmTiers').addEventListener('click', openTiers);
+  $$('[data-rrok],[data-rrno]', main).forEach(b => b.addEventListener('click', async () => {
+    const ok = !!b.dataset.rrok;
+    const { error } = await supa.rpc('sw_answer_reroll', { p_roll: b.dataset.rrok || b.dataset.rrno, p_ok: ok });
+    if (error) return toast(sqlMsg(error), 'error');
+    toast(ok ? 'Reroll granted.' : 'Reroll declined.', 'ok'); viewGM();
   }));
   $('#gmAsk').addEventListener('click', () => openRequest({ kind: 'mytime', people: players().map(p => ({ id: p.id, username: nameOf(p.id) })), preselect: [] }));
   const setWeek = async (n) => {

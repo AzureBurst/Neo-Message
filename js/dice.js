@@ -6,7 +6,7 @@
 //  roller, the little dice animation, the result cards that show up in
 //  chats and pages, and the GM's "ask for a roll" form.
 //
-//  Rules: trait die + Wild Die (d6), take the higher. A die that rolls
+//  Rules: trait die + Wild Die, take the higher. A die that rolls
 //  its top face aces: the player taps it to roll again and add.
 //  Cards show the total only. Nobody's roll is called a success or a
 //  failure; for a roll the GM asked for, the GM marks Pass or Fail.
@@ -53,7 +53,7 @@ export function blankSheet(userId) {
     attributes: Object.fromEntries(ATTRS.map(a => [a, { die: 4, mod: 0 }])),
     skills: CORE_SKILLS.map(n => ({ name: n, attr: SKILLS[n], die: 4, mod: 0 })),
     attr_points: 0, skill_points: 0, derived: {}, power: {}, edges: [], hindrances: [],
-    gear: [], suits: [], bennies: 3, wounds: 0, fatigue: 0
+    gear: [], suits: [], hero: {}, live: {}, wounds: 0, fatigue: 0
   };
 }
 
@@ -103,10 +103,10 @@ export function rollCard(r, { who = null, compact = false, judge = false } = {})
         ${v ? `<span class="sw-verdict ${v}">${v === 'pass' ? '✓ Passed' : '✗ Failed'}</span>` : ''}
         ${aced ? '<span class="sw-ace-tag">Ace!</span>' : ''}
         ${snake ? '<span class="sw-snake">Snake eyes</span>' : ''}
-        ${r.benny_spent ? `<span class="sw-benny-tag">Benny reroll${total !== r.total ? ` · kept ${total}` : ''}</span>` : ''}
+        ${r.benny_spent ? `<span class="sw-benny-tag">Reroll${total !== r.total ? ` · kept ${total}` : ''}</span>` : ''}
         <span class="sw-chain">
           <span class="${used === 'trait' ? 'used' : ''}">d${r.die} ${chain(r.trait_rolls, r.die)}</span>
-          ${r.wild_rolls ? `<span class="${used === 'wild' ? 'used' : ''}">wild ${chain(r.wild_rolls, 6)}</span>` : ''}
+          ${r.wild_rolls ? `<span class="${used === 'wild' ? 'used' : ''}">wild d${r.wild_die || 6} ${chain(r.wild_rolls, r.wild_die || 6)}</span>` : ''}
           ${mods ? `<span>${signed(mods)}</span>` : ''}
         </span>
       </div>
@@ -185,7 +185,7 @@ export async function openRoller(opts = {}) {
   const { attrs, skills } = traitsOf(sheet);
   const all = [...attrs, ...skills];
   const choices = request ? traitChoices(request.trait) : (opts.options || null);
-  const lockedMod = request ? request.modifier : (opts.penalty ?? null);
+  const lockedMod = request ? request.modifier : (opts.penalty ?? opts.fixedMod ?? null);
   let pick = null, mod = 0, gmDie = null;
 
   const find = name => all.find(t => t.key === String(name).toLowerCase());
@@ -209,7 +209,7 @@ export async function openRoller(opts = {}) {
             `<button type="button" class="sw-trait sw-gmdie" data-gmdie="${d}"><b>d${d}</b></button>`).join('')}</div></div>` : ''}
         <div class="sw-modrow">
           <span>Modifier</span>
-          ${lockedMod !== null ? `<strong class="sw-modval">${signed(lockedMod)}</strong><small class="muted">${opts.penalty != null ? 'stage penalty' : 'set by the GM'}</small>` : `
+          ${lockedMod !== null ? `<strong class="sw-modval">${signed(lockedMod)}</strong><small class="muted">${opts.penalty != null ? 'stage penalty' : opts.fixedMod != null ? 'same as before' : 'set by the GM'}</small>` : `
           <button type="button" class="sw-step" data-step="-1">−</button><strong class="sw-modval" id="swMod">±0</strong><button type="button" class="sw-step" data-step="1">+</button>`}
           ${sheet.wounds || sheet.fatigue ? `<small class="sw-wounds">${opts.kind === 'freetime' ? '' : `Wounds/Fatigue ${signed(-Math.min(sheet.wounds, 3) - Math.min(sheet.fatigue, 2))} applied`}</small>` : ''}
         </div>
@@ -217,7 +217,6 @@ export async function openRoller(opts = {}) {
       <div class="sw-tray" id="swTray" hidden></div>
     </div>
     <div class="modal-foot">
-      <span class="sw-bennies" title="Bennies">${sheet.missing ? '' : `● ${sheet.bennies} Benn${sheet.bennies === 1 ? 'y' : 'ies'}`}</span>
       <span class="grow"></span>
       <button class="btn btn-ghost" data-x>Cancel</button>
       <button class="btn btn-primary" id="swGo" disabled>Roll</button>
@@ -273,10 +272,10 @@ export async function openRoller(opts = {}) {
   function showAces(r) {
     busy = true;
     const tray = $('#swTray', root);
-    const tAce = r.trait_rolls.at(-1) === r.die, wAce = r.wild_rolls && r.wild_rolls.at(-1) === 6;
+    const tAce = r.trait_rolls.at(-1) === r.die, wAce = r.wild_rolls && r.wild_rolls.at(-1) === (r.wild_die || 6);
     tray.innerHTML = landed(r, { tap: true }) + `<p class="sw-tap">${tAce && wAce ? 'Both dice aced!' : 'Ace!'} Tap the glowing die to roll it again.</p>`;
     playSound('unlock');
-    $('.modal-foot', root).innerHTML = `<span class="sw-bennies"></span><span class="grow"></span><small class="muted">Finish rolling your aces</small>`;
+    $('.modal-foot', root).innerHTML = `<span class="grow"></span><small class="muted">Finish rolling your aces</small>`;
     $$('[data-ace]', tray).forEach(d => d.addEventListener('click', async () => {
       if (d.classList.contains('spinning')) return;
       d.classList.add('spinning');
@@ -284,7 +283,7 @@ export async function openRoller(opts = {}) {
       const { data, error } = await supa.rpc('sw_ace', { p_roll: r.id, p_which: d.dataset.ace });
       await new Promise(res => setTimeout(res, Math.max(0, 550 - (performance.now() - started))));
       if (error) { d.classList.remove('spinning'); return toast(/sw_ace|does not exist/.test(error.message) ? 'Run sql/dice-v2.sql in Supabase first.' : error.message, 'error'); }
-      showResult({ ...data, bennies_left: r.bennies_left });
+      showResult(data);
     }));
   }
 
@@ -294,22 +293,19 @@ export async function openRoller(opts = {}) {
     const tray = $('#swTray', root);
     tray.innerHTML = landed(r) + rollCard(r);
     playSound('sent');
-    const benny = r.outcome !== 'crit_fail';
-    const left = r.bennies_left ?? sheet.bennies;
-    $('.modal-foot', root).innerHTML = `
-      <span class="sw-bennies">${sheet.missing ? '' : `● ${left} Benn${left === 1 ? 'y' : 'ies'}`}</span><span class="grow"></span>
-      ${benny && !sheet.missing && left > 0 && !gm ? `<button class="btn btn-ghost" id="swBenny" title="Reroll and keep the best">Spend a Benny · reroll</button>` : ''}
+    // Bennies are tracked in game, so a reroll here is the GM's to give.
+    const canAsk = r.outcome !== 'crit_fail' && !sheet.missing && !gm && !r.reroll_state;
+    $('.modal-foot', root).innerHTML = `<span class="grow"></span>
+      ${canAsk ? '<button class="btn btn-ghost" id="swAsk" title="If the GM says yes, you reroll and keep the better total">Ask the GM for a reroll</button>' : ''}
       <button class="btn btn-primary" id="swDone">Done</button>`;
-    if (r.outcome === 'crit_fail') tray.insertAdjacentHTML('beforeend', '<p class="sw-note">Snake eyes can\'t be rerolled with a Benny.</p>');
+    if (r.outcome === 'crit_fail') tray.insertAdjacentHTML('beforeend', '<p class="sw-note">Snake eyes can\'t be rerolled.</p>');
     $('#swDone', root).addEventListener('click', () => { close(); opts.onDone?.(r); });
-    $('#swBenny', root)?.addEventListener('click', async (e) => {
-      e.currentTarget.disabled = true;
-      tray.innerHTML = tumble(r.die);
-      const { data, error } = await supa.rpc('sw_reroll', { p_roll: r.id });
-      if (error) { toast(error.message, 'error'); showResult(r); return; }
-      sheet.bennies = data.bennies_left;
-      await new Promise(res => setTimeout(res, 700));
-      showResult(data);
+    $('#swAsk', root)?.addEventListener('click', async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      const { error } = await supa.rpc('sw_ask_reroll', { p_roll: r.id });
+      if (error) { b.disabled = false; return toast(/sw_ask_reroll/.test(error.message) ? 'Rerolls aren\'t set up yet.' : error.message, 'error'); }
+      b.remove();
+      tray.insertAdjacentHTML('beforeend', '<p class="sw-note">Asked. If the GM says yes, a Reroll button shows up at the top of your MyTime transcript.</p>');
     });
     opts.onRoll?.(r);
   }
@@ -337,12 +333,12 @@ function flicker() {
 }
 function landed(r, { tap = false } = {}) {
   const tSum = r.trait_rolls.reduce((a, b) => a + b, 0), wSum = (r.wild_rolls || []).reduce((a, b) => a + b, 0);
-  const tAce = tap && r.trait_rolls.at(-1) === r.die, wAce = tap && r.wild_rolls && r.wild_rolls.at(-1) === 6;
+  const tAce = tap && r.trait_rolls.at(-1) === r.die, wAce = tap && r.wild_rolls && r.wild_rolls.at(-1) === (r.wild_die || 6);
   const face = (arr) => arr.length > 1 ? `<i>${arr.at(-1)}</i><span class="sw-sofar">${arr.join(' + ')}</span>` : `<i>${arr[0]}</i>`;
   const cls = (mine, other, ace) => tap ? (ace ? 'ace-ready' : 'waiting') : (mine >= other ? 'kept' : 'dropped');
   return `<div class="sw-dice landed ${tap ? 'tapping' : ''}">
       <${tAce ? 'button type="button" data-ace="trait"' : 'span'} class="sw-die d${r.die} ${cls(tSum, wSum, tAce)} ${r.trait_rolls.length > 1 ? 'aced' : ''}">${face(r.trait_rolls)}<em>d${r.die}${tap ? ' · ' + tSum : ''}</em></${tAce ? 'button' : 'span'}>
-      ${r.wild_rolls ? `<${wAce ? 'button type="button" data-ace="wild"' : 'span'} class="sw-die wild ${cls(wSum, tSum + 0.5, wAce)} ${r.wild_rolls.length > 1 ? 'aced' : ''}">${face(r.wild_rolls)}<em>wild${tap ? ' · ' + wSum : ''}</em></${wAce ? 'button' : 'span'}>` : ''}
+      ${r.wild_rolls ? `<${wAce ? 'button type="button" data-ace="wild"' : 'span'} class="sw-die wild ${cls(wSum, tSum + 0.5, wAce)} ${r.wild_rolls.length > 1 ? 'aced' : ''}">${face(r.wild_rolls)}<em>wild d${r.wild_die || 6}${tap ? ' · ' + wSum : ''}</em></${wAce ? 'button' : 'span'}>` : ''}
     </div>`;
 }
 

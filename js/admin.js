@@ -57,7 +57,8 @@ const BACKUP_TABLES = [
   'flight_grades', 'flight_progress', 'flight_announcements', 'flight_summaries',
   'mt_profiles', 'mt_private', 'mt_comments',
   'ft_terms', 'ft_weeks', 'ft_entries', 'ft_plans', 'ft_progress', 'ft_connections', 'ft_reputation',
-  'sw_sheets', 'sw_gm', 'sw_rolls', 'sw_requests',
+  'sw_sheets', 'sw_gm', 'sw_tiers', 'sw_merit', 'sw_merit_notes', 'sw_rolls', 'sw_requests',
+  'mt_shop_items', 'mt_shop_requests',
   'qr_searches', 'qr_results', 'qr_pages'
 ];
 

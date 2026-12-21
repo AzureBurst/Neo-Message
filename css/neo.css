@@ -2668,6 +2668,10 @@ input[type=date], input[type=time], input[type=datetime-local], textarea, select
   border-radius: 12px !important;
   font-weight: 500;
 }
+/* Number and date boxes need the light text too, or it's black on black. */
+input[type=number], input[type=date], input[type=time], input[type=datetime-local] {
+  color: var(--text); font-size: 15px;
+}
 input:focus, textarea:focus, select:focus {
   border-color: var(--sent) !important;
   box-shadow: 0 0 0 3px rgba(207,242,58,.18);
@@ -4237,7 +4241,7 @@ html.calm .sw-dice .sw-die, html.calm .sw-req-ico { animation: none !important; 
 .sw-judge button[data-verdict$=":pass"].on { background: #1f7a4d; border-color: #1f7a4d; }
 .sw-judge button[data-verdict$=":fail"].on { background: #9b2335; border-color: #9b2335; }
 .sw-judge button:hover { border-color: rgba(255,255,255,.4); }
-.sw-dice .sw-die { border: 0; font: inherit; color: inherit; }
+.sw-dice .sw-die { border: 0; font: 800 32px var(--font-ui); color: #111827; }
 .sw-die .sw-sofar { position: absolute; top: -24px; left: 50%; transform: translateX(-50%); white-space: nowrap;
   font: 700 11px var(--font-ui); color: #ffcc33; }
 .sw-dice.tapping .sw-die.waiting { filter: grayscale(.5) brightness(.75); }
