@@ -104,7 +104,6 @@ create table if not exists public.sw_sheets (
   bennies      int not null default 3,
   wounds       int not null default 0,
   fatigue      int not null default 0,
-  gm_notes     text,
   updated_at   timestamptz not null default now()
 );
 

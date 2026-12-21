@@ -53,7 +53,7 @@ export function blankSheet(userId) {
     attributes: Object.fromEntries(ATTRS.map(a => [a, { die: 4, mod: 0 }])),
     skills: CORE_SKILLS.map(n => ({ name: n, attr: SKILLS[n], die: 4, mod: 0 })),
     attr_points: 0, skill_points: 0, derived: {}, power: {}, edges: [], hindrances: [],
-    gear: [], suits: [], bennies: 3, wounds: 0, fatigue: 0, gm_notes: ''
+    gear: [], suits: [], bennies: 3, wounds: 0, fatigue: 0
   };
 }
 

@@ -213,6 +213,7 @@ const SETUP = [
   ['MyTime & dice', [
     ['MyTime', 'mytime.sql', [T('mt_profiles'), T('sw_sheets')]],
     ['Private transcript fields', 'mytime-private.sql', [C('mt_private.languages')]],
+    ['Private GM notes on sheets', 'gm-notes-private.sql', [T('sw_gm')]],
     ['Tap-to-ace dice, GM verdicts', 'dice-v2.sql', [C('sw_rolls.verdict'), F('sw_ace')]],
     ['Free time v2 (week, start date)', 'freetime-v2.sql', [C('ft_terms.start_date'), F('ft_gm_set_week')]],
     ['GM judges rolls, transcript shop', 'mytime-judge-shop.sql', [F('ft_judge'), T('mt_shop_items')]],
