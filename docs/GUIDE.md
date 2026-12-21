@@ -347,6 +347,16 @@ data.
 `5-uploaded-files.txt` lists the uploaded files; the files themselves live
 in Supabase Storage and aren't part of the backup.
 
+## MyTime: private GM notes
+
+Run `sql/gm-notes-private.sql`.
+
+Your notes on a character sheet move to their own table, `sw_gm`, that only
+the GM can read. Before this, the page hid them but a player's browser still
+received them. Until you run it, the notes box in the sheet editor is
+read-only. Anything else only the GM should know belongs in `sw_gm` too, never
+in `sw_sheets`: players can read every column of their own sheet.
+
 ## MyTime: judging free time rolls, and the shop
 
 Run `sql/mytime-judge-shop.sql`.
@@ -375,7 +385,7 @@ Admin page) opens `desk.html`:
   itself every minute.
 - **Setup check:** every feature, tested against your database, with the
   SQL file to run next to anything marked ✗. Data-only files
-  (`npc-roster.sql`, `transcripts-import.sql`, `instagrat-redate-existing.sql`)
+  (`npc-roster.sql`, `instagrat-redate-existing.sql`)
   aren't listed. Run them only when you mean to.
 
 ## Changing the time on something already sent

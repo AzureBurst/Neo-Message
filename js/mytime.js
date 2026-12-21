@@ -423,6 +423,15 @@ async function getSheet(uid) {
   return data;
 }
 
+/** GM only: notes live in sw_gm, because a player can read their whole sheet row. */
+async function withNotes(uid, s) {
+  if (!me.is_admin) return s;
+  const { data, error } = await supa.from('sw_gm').select('notes').eq('user_id', uid).maybeSingle();
+  if (error) return { ...s, notes_locked: sqlMsg(error) === NEEDS_SQL ? 'Run sql/gm-notes-private.sql in Supabase to edit these.' : 'Notes didn\'t load. Reopen the sheet to edit them.' };
+  const notes = data?.notes || '';
+  return { ...s, gm_notes: notes, notes_saved: notes };
+}
+
 function derivedOf(s) {
   const skill = n => (s.skills || []).find(x => x.name.toLowerCase() === n);
   const fighting = skill('fighting');
@@ -447,7 +456,7 @@ async function viewTranscript(uid) {
   const sheet = await getSheet(uid);
   const { data: priv } = await supa.from('mt_private').select('*').eq('user_id', uid).maybeSingle();
   const pv = priv || {};
-  const s = sheet || blankSheet(uid);
+  const s = await withNotes(uid, sheet || blankSheet(uid));
   const { data: rep } = await supa.from('ft_reputation').select('level').eq('user_id', uid).maybeSingle();
   const d = derivedOf(s);
   const own = uid === me.id;
@@ -937,10 +946,16 @@ async function saveSheet(uid, s) {
     user_id: uid, attributes: s.attributes, skills: s.skills, attr_points: +s.attr_points || 0,
     skill_points: +s.skill_points || 0, derived: s.derived || {}, power: s.power || {}, edges: s.edges || [],
     hindrances: s.hindrances || [], gear: s.gear || [], suits: s.suits || [], bennies: +s.bennies || 0,
-    wounds: +s.wounds || 0, fatigue: +s.fatigue || 0, gm_notes: s.gm_notes || null, updated_at: new Date().toISOString()
+    wounds: +s.wounds || 0, fatigue: +s.fatigue || 0, updated_at: new Date().toISOString()
   };
   const { error } = await supa.from('sw_sheets').upsert(row);
   if (error) { toast(sqlMsg(error), 'error'); return false; }
+  if (!s.notes_locked && (s.gm_notes || '') !== (s.notes_saved || '')) {
+    const { error: noteErr } = await supa.from('sw_gm')
+      .upsert({ user_id: uid, notes: s.gm_notes || null, updated_at: new Date().toISOString() });
+    if (noteErr) { toast('The sheet saved, but your GM notes didn\'t: ' + noteErr.message, 'error'); return false; }
+    s.notes_saved = s.gm_notes || '';
+  }
   toast('Sheet saved.', 'ok');
   return true;
 }
@@ -1011,7 +1026,7 @@ function openSheetEditor(uid, current, isNew) {
             <h5 class="mt-edit-h">Hindrances</h5>${rowsEd('hindrances', COLS.hindrances)}
             <h5 class="mt-edit-h">Gear</h5>${rowsEd('gear', COLS.gear)}
             <h5 class="mt-edit-h">Suits</h5>${rowsEd('suits', COLS.suits)}
-            <div class="field"><label>GM notes <span class="muted">(only you)</span></label><textarea id="seNotes" rows="3">${esc(s.gm_notes || '')}</textarea></div>
+            <div class="field"><label>GM notes <span class="muted">(only you)</span></label><textarea id="seNotes" rows="3" ${s.notes_locked ? 'readonly' : ''}>${esc(s.gm_notes || '')}</textarea>${s.notes_locked ? `<small class="muted">${esc(s.notes_locked)}</small>` : ''}</div>
           </section>
         </div>
       </div>
@@ -1035,7 +1050,7 @@ function openSheetEditor(uid, current, isNew) {
     s.power = { name: $('#sePow', root).value.trim(), level: +$('#sePowL', root).value || 1, abilities: rows('abilities'),
       trigger: $('#seTrig', root).value.trim(), tells: $('#seTells', root).value.trim(), weaknesses: $('#seWeak', root).value.trim() };
     ['edges', 'hindrances', 'gear', 'suits'].forEach(f => { s[f] = rows(f); });
-    s.gm_notes = $('#seNotes', root).value.trim();
+    if (!s.notes_locked) s.gm_notes = $('#seNotes', root).value.trim();
   };
   root.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -1653,7 +1668,7 @@ async function viewGM() {
   }));
   $$('[data-quick]', main).forEach(b => b.addEventListener('click', async () => {
     const s = await getSheet(b.dataset.quick);
-    openQuickEntry(b.dataset.quick, s || blankSheet(b.dataset.quick), !s);
+    openQuickEntry(b.dataset.quick, await withNotes(b.dataset.quick, s || blankSheet(b.dataset.quick)), !s);
   }));
   $('#gmAsk').addEventListener('click', () => openRequest({ kind: 'mytime', people: players().map(p => ({ id: p.id, username: nameOf(p.id) })), preselect: [] }));
   const setWeek = async (n) => {
