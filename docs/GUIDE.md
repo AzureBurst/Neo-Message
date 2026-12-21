@@ -357,6 +357,30 @@ received them. Until you run it, the notes box in the sheet editor is
 read-only. Anything else only the GM should know belongs in `sw_gm` too, never
 in `sw_sheets`: players can read every column of their own sheet.
 
+## MyTime: the hero transcript
+
+Run `sql/mytime-hero.sql` (after `mytime.sql`, `dice-v2.sql`,
+`mytime-judge-shop.sql` and `gm-notes-private.sql`).
+
+- **The transcript** shows archetype, Style, abilities, Overdrive, Awakening
+  Flaw, trackers and Merit. Anything you leave blank doesn't show.
+- **✎ Edit sheet** changes the build. **◷ Live state** changes Overdrive,
+  this scene's Style and trackers. Wounds and Fatigue use the − + buttons.
+  Saving a build never changes the live numbers.
+- **Tier and your notes** are under Edit sheet → GM only. Players' browsers
+  never receive them.
+- **Tier numbers:** GM page → Tier numbers. They drive the warnings and each
+  character's Wild Die. They're kept in the database on purpose: this repo is
+  public, so don't write them in here.
+- **Merit:** ＋ Merit on a transcript. The player sees the amount and reason;
+  the private note is yours.
+- **Rerolls:** Bennies are tracked in game. After a roll here a player can ask
+  for a reroll; you grant or decline it on the GM page.
+- **Moving a character over:** ⚡ Quick entry takes a stat block or a character
+  builder export.
+
+If you re-run one of the older dice files, run `mytime-hero.sql` again after.
+
 ## MyTime: judging free time rolls, and the shop
 
 Run `sql/mytime-judge-shop.sql`.
@@ -366,7 +390,7 @@ Run `sql/mytime-judge-shop.sql`.
   notification) with buttons for +2 boxes, +1 box or no boxes and a
   Complication tick. The buttons start on what the dice suggest; the call is
   yours. You can change a decision later from the player's Free Time page.
-  Players can spend a Benny to reroll until you've decided.
+  Players can ask you for a reroll until you've decided.
 - **The shop** is a new tab on the transcript. Offer upgrades (a trait or
   skill increase, an edge, anything) to everyone or to one character, with an
   optional cost. Players pick one (saying which trait, if it's an increase);
