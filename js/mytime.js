@@ -45,7 +45,8 @@ if (me.is_admin) $$('.mt-gm-link').forEach(a => a.hidden = false);
 
 const main = $('#mtMain');
 const NEEDS_SQL = 'Run sql/mytime.sql in Supabase first.';
-const sqlMsg = e => (/shop_approve|shop_undo|(merit_cost|picks|change).*(schema cache|does not exist)/i.test(e?.message || '') ? 'Run sql/mytime-merit-shop.sql in Supabase first.'
+const sqlMsg = e => (/neo_\w+.*(schema cache|does not exist)/i.test(e?.message || '') ? 'Run sql/neoroll-sync.sql in Supabase first.'
+  : /shop_approve|shop_undo|(merit_cost|picks|change).*(schema cache|does not exist)/i.test(e?.message || '') ? 'Run sql/mytime-merit-shop.sql in Supabase first.'
   : /(hero|live|sw_gm|sw_tiers|sw_merit|give_merit|set_live|reroll)\b.*(does not exist|schema cache)|Could not find.*(hero|live|sw_gm|sw_tiers|merit|reroll)/i.test(e?.message || '') ? 'Run sql/mytime-hero.sql in Supabase first.'
   : /does not exist|schema cache|Could not find/i.test(e?.message || '') ? NEEDS_SQL : (e?.message || 'Something went wrong.'));
 const cap = s => String(s || '').replace(/\b\w/g, c => c.toUpperCase());
@@ -1375,6 +1376,66 @@ function openSheetEditor(uid, current, isNew) {
   });
 }
 
+/* ------------------------------------------------------------------ */
+/*  GM: the link to NeoRoll in Minecraft (sql/neoroll-sync.sql)       */
+/* ------------------------------------------------------------------ */
+
+const agoText = t => {
+  if (!t) return 'waiting for its first sync';
+  const m = Math.round((Date.now() - new Date(t)) / 60000);
+  return 'last synced ' + (m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`);
+};
+const neoValue = v => {
+  if (v == null || v === '') return 'not set';
+  if (typeof v !== 'object') return String(v);
+  if (v.die) return dieLabel(v.die, v.mod || 0);
+  return Object.entries(v).filter(([, x]) => x !== '' && x !== false && x != null).map(([k, x]) => `${k} ${x === true ? 'yes' : x}`).join(', ') || 'on the sheet';
+};
+
+function neoCard(neo, clashes) {
+  const LABEL = { hero_name: 'Hero name', overcap: 'Over-cap trait', flaw_levels: 'Flaw Levels', training: 'Trained Levels', wild_die: 'Wild Die' };
+  return `<section class="ft-card gm-neo">
+    <h3>Minecraft · NeoRoll</h3>
+    ${neo.servers.map(v => `<div class="gm-mini"><b>${esc(v.name)}</b>
+        <span>${v.linked ? `<span class="gm-ok">Linked</span> · ${agoText(v.last_sync_at)} · ${v.players} character${v.players === 1 ? '' : 's'}` : 'Not linked to NeoRoll'}</span>
+        <span class="gm-acts"><button class="mt-btn ${v.linked ? 'ghost' : ''}" data-neolink="${esc(v.id)}">${v.linked ? 'New code' : 'Link NeoRoll'}</button>
+          ${v.linked ? `<button class="mt-btn ghost" data-neooff="${esc(v.id)}">Unlink</button>` : ''}</span></div>
+      ${v.linked && v.missing.length ? `<p class="muted small">Has a sheet but no Minecraft player: ${v.missing.map(esc).join(', ')}. Tie them together in the Bank app.</p>` : ''}`).join('')
+      || '<p class="mt-none">Link your server in the Bank app first. NeoRoll uses the same player list.</p>'}
+    ${clashes.length ? `<h4 class="ft-sub">Changed in both places · ${clashes.length}</h4>
+      ${clashes.map(c => `<div class="gm-sub"><div class="gm-sub-head">${pic(c.user_id)}<strong>${esc(nameOf(c.user_id))}</strong><small>${esc(LABEL[c.key] || cap(c.key || c.field))}</small></div>
+        <div class="gm-acts neo-pick"><button class="mt-btn ghost" data-neokeep="${esc(c.id)}">Keep the website's: ${esc(neoValue(c.website))}</button>
+          <button class="mt-btn ghost" data-neouse="${esc(c.id)}">Use Minecraft's: ${esc(neoValue(c.minecraft))}</button></div></div>`).join('')}` : ''}
+  </section>`;
+}
+
+function wireNeo(neo) {
+  $$('[data-neolink]', main).forEach(b => b.addEventListener('click', async () => {
+    const v = neo.servers.find(x => x.id === b.dataset.neolink);
+    if (v.linked && !confirm('Make a new code? The current link keeps working until the new code is used.')) return;
+    const { data: code, error } = await supa.rpc('neo_make_code', { p_server: v.id });
+    if (error) return toast(sqlMsg(error), 'error');
+    const { root, close } = mtModal('Link NeoRoll', `<p>Type this in Minecraft as an operator, or in the server console:</p>
+      <p class="neo-code">/nsync register ${esc(code)}</p><p class="muted small">It works once, for 15 minutes.</p>`,
+      '<button class="btn btn-ghost" id="neoCopy">Copy</button><button class="btn btn-primary" id="neoDone">Done</button>');
+    $('#neoCopy', root).addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText('/nsync register ' + code); toast('Copied.', 'ok'); } catch { toast('Select the command and copy it.', 'error'); }
+    });
+    $('#neoDone', root).addEventListener('click', () => { close(); viewGM(); });
+  }));
+  $$('[data-neooff]', main).forEach(b => b.addEventListener('click', async () => {
+    if (!confirm('Unlink NeoRoll? Sheets stop syncing until you link it again. Nothing is deleted.')) return;
+    const { error } = await supa.rpc('neo_unlink', { p_server: b.dataset.neooff });
+    if (error) return toast(sqlMsg(error), 'error');
+    toast('Unlinked.', 'ok'); viewGM();
+  }));
+  $$('[data-neokeep],[data-neouse]', main).forEach(b => b.addEventListener('click', async () => {
+    const { error } = await supa.rpc('neo_resolve', { p_id: b.dataset.neokeep || b.dataset.neouse, p_minecraft: !!b.dataset.neouse });
+    if (error) return toast(sqlMsg(error), 'error');
+    toast('Settled. Minecraft picks it up on its next sync.', 'ok'); viewGM();
+  }));
+}
+
 /** GM: the numbers behind each Tier. Only the GM's account can read them. */
 async function openTiers() {
   const have = new Map((await tierRows(true)).map(t => [t.tier, t]));
@@ -1880,6 +1941,7 @@ async function viewGM() {
   const { data: gmRows } = await supa.from('sw_gm').select('*');
   const tierOf = new Map((gmRows || []).map(r => [r.user_id, r.tier]));
   const { data: asks } = await supa.from('sw_rolls').select('*').eq('reroll_state', 'asked').order('created_at');
+  const [{ data: neo }, { data: clashes }] = await Promise.all([supa.rpc('neo_status'), supa.from('neo_conflicts').select('*').order('created_at')]);
   const repOf = new Map((reps || []).map(r => [r.user_id, r.level]));
   const byWeek = new Map();
   (entries || []).forEach(e => { if (!byWeek.has(e.week_id)) byWeek.set(e.week_id, []); byWeek.get(e.week_id).push(e); });
@@ -1913,6 +1975,8 @@ async function viewGM() {
           <label class="gm-start">Term began <input type="date" id="gmStart" min="1000-01-01" max="9999-12-31" value="${esc(term.start_date || '')}"></label>
           <p class="muted small">Next week gives everyone 3 new points. Unspent points are lost.</p>` : '<p>No term running.</p>'}
       </section>
+
+      ${neo ? neoCard(neo, clashes || []) : ''}
 
       <section class="ft-card gm-queue">
         <h3>To review · ${submitted.length}</h3>
@@ -2006,6 +2070,7 @@ async function viewGM() {
     openQuickEntry(b.dataset.quick, await withGm(b.dataset.quick, s || blankSheet(b.dataset.quick)), !s);
   }));
   $('#gmTiers').addEventListener('click', openTiers);
+  wireNeo(neo);
   $$('[data-rrok],[data-rrno]', main).forEach(b => b.addEventListener('click', async () => {
     const ok = !!b.dataset.rrok;
     const { error } = await supa.rpc('sw_answer_reroll', { p_roll: b.dataset.rrok || b.dataset.rrno, p_ok: ok });
