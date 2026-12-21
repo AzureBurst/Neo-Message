@@ -391,11 +391,22 @@ Run `sql/mytime-judge-shop.sql`.
   Complication tick. The buttons start on what the dice suggest; the call is
   yours. You can change a decision later from the player's Free Time page.
   Players can ask you for a reroll until you've decided.
-- **The shop** is a new tab on the transcript. Offer upgrades (a trait or
-  skill increase, an edge, anything) to everyone or to one character, with an
-  optional cost. Players pick one (saying which trait, if it's an increase);
-  you're notified, update their sheet with ✎ Edit sheet, then press ✓ Done
-  (or Decline), and they're told.
+- **The shop** is a tab on the transcript, described next.
+
+## MyTime: the Merit shop
+
+Run `sql/mytime-merit-shop.sql` (after `mytime-hero.sql`).
+
+- **Add the standard list** on any transcript's Shop tab fills the shop in one
+  go. Edit, hide or remove any offer after, or offer something to one player.
+- **An offer has** a price in Merit and what it does when you approve it: raise
+  skills or an attribute, a new skill, an Edge, a Level, or nothing automatic.
+- **Players** see how much Merit they can spend. Picking holds the Merit until
+  you answer.
+- **Review** shows what will change and warns you about limits. You can change
+  the price, or charge without touching the sheet. Approve spends the Merit
+  and updates the sheet together.
+- **Undo** on an approved pick gives the Merit back and reverses the change.
 
 ## GM Desk
 

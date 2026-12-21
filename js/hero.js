@@ -198,3 +198,57 @@ export function fromBuilder(text, base) {
   }
   return { sheet: out, found };
 }
+
+/* ------------------------------------------------------------------ */
+/*  the Merit shop                                                    */
+/* ------------------------------------------------------------------ */
+
+/* What an offer can do. sql/mytime-merit-shop.sql does the real work;
+   this words it and draws the preview. */
+export const CHANGES = {
+  '':        'Nothing automatic. I\'ll edit the sheet',
+  skills:    '+1 die in two low skills, or one other skill',
+  attribute: '+1 die in an attribute they pick',
+  trait:     '+1 die in the trait I name',
+  new_skill: 'A new skill at d4',
+  edge:      'An Edge',
+  training:  '+1 Level, into an ability or saved'
+};
+export const STANDARD_OFFERS = [
+  { name: 'Sharpen your skills', kind: 'trait', merit_cost: 5, change: { type: 'skills' }, description: 'Raise two skills that are lower than their attribute by one die, or one other skill by one die.' },
+  { name: 'Learn a new skill', kind: 'trait', merit_cost: 5, change: { type: 'new_skill' }, description: 'Start a new skill at d4.' },
+  { name: 'Raise an attribute', kind: 'trait', merit_cost: 5, change: { type: 'attribute' }, description: 'Raise one attribute by one die.' },
+  { name: 'Power Training', kind: 'other', merit_cost: 5, change: { type: 'training' }, description: 'Gain one Level for your power. Put it into an ability now, or save it.' },
+  { name: 'Edge from your archetype', kind: 'edge', merit_cost: 5, change: { type: 'edge' }, description: 'An Edge that suits your archetype. Say which one you want.' },
+  { name: 'Edge from another archetype', kind: 'edge', merit_cost: 10, change: { type: 'edge' }, description: 'Something outside your usual style. Say which one you want.' },
+  { name: 'Personal Technique', kind: 'other', merit_cost: 10, change: null, description: 'A move of your own, written with the GM. It needs a story moment too.' }
+];
+const up = t => { const die = +t?.die || 4, mod = +t?.mod || 0; return die < 12 ? { ...t, die: die + 2, mod } : { ...t, die, mod: mod + 1 }; };
+const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+export const belowAttr = (s, k) => steps(k.die, k.mod) < steps(s.attributes?.[k.attr || 'smarts']?.die, s.attributes?.[k.attr || 'smarts']?.mod);
+
+/** The sheet as it would be after an offer. Returns { sheet, lines[] }. */
+export function previewChange(s, change, picks = []) {
+  const out = structuredClone(s), lines = [];
+  const raise = name => {
+    const a = ATTRS.find(x => same(x, name));
+    if (a) { const was = out.attributes[a] || {}; out.attributes[a] = up(was); lines.push(`${cap(a)} ${dieLabel(was.die || 4, was.mod)} → ${dieLabel(out.attributes[a].die, out.attributes[a].mod)}`); return; }
+    const i = (out.skills || []).findIndex(k => same(k.name, name));
+    if (i < 0) { lines.push(`${name} isn't on the sheet`); return; }
+    const was = out.skills[i]; out.skills[i] = up(was);
+    lines.push(`${was.name} ${dieLabel(was.die, was.mod)} → ${dieLabel(out.skills[i].die, out.skills[i].mod)}`);
+  };
+  const t = change?.type;
+  if (t === 'skills' || t === 'attribute') picks.forEach(raise);
+  else if (t === 'trait') raise(change.name);
+  else if (t === 'new_skill') { out.skills = [...(out.skills || []), { name: picks[0], attr: SKILLS[picks[0]] || 'smarts', die: 4, mod: 0 }]; lines.push(`New skill: ${picks[0]} d4`); }
+  else if (t === 'edge') lines.push(`New Edge: ${change.name || picks[0]}`);
+  else if (t === 'training') {
+    out.gm = { ...(out.gm || {}), training: (+out.gm?.training || 0) + 1 };
+    lines.push('+1 trained Level');
+    const a = (out.power?.abilities || []).find(x => same(x.name, picks[0]));
+    if (a) { const was = levelNum(a); a.level = String(was + 1); lines.push(`${a.name} Level ${was} → ${was + 1}`); }
+    else lines.push('Saved to spend later');
+  }
+  return { sheet: out, lines };
+}

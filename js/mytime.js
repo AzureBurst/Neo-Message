@@ -21,7 +21,8 @@ import {
   ATTRS, SKILLS, CORE_SKILLS, DIES, dieLabel, signed, blankSheet
 } from './dice.js';
 import {
-  ARCHETYPES, STYLES, ABILITY_TYPES, archetypeOf, heroChips, statusStrip, abilityCards, heroPanels, meritHtml, checkBuild, fromBuilder
+  ARCHETYPES, STYLES, ABILITY_TYPES, archetypeOf, heroChips, statusStrip, abilityCards, heroPanels, meritHtml, checkBuild, fromBuilder,
+  CHANGES, STANDARD_OFFERS, previewChange, belowAttr
 } from './hero.js';
 import { loadDirectory, loadCategoryList, sortPeople, filterBar, wireFilter } from './directory.js';
 
@@ -44,7 +45,8 @@ if (me.is_admin) $$('.mt-gm-link').forEach(a => a.hidden = false);
 
 const main = $('#mtMain');
 const NEEDS_SQL = 'Run sql/mytime.sql in Supabase first.';
-const sqlMsg = e => (/(hero|live|sw_gm|sw_tiers|sw_merit|give_merit|set_live|reroll)\b.*(does not exist|schema cache)|Could not find.*(hero|live|sw_gm|sw_tiers|merit|reroll)/i.test(e?.message || '') ? 'Run sql/mytime-hero.sql in Supabase first.'
+const sqlMsg = e => (/shop_approve|shop_undo|(merit_cost|picks|change).*(schema cache|does not exist)/i.test(e?.message || '') ? 'Run sql/mytime-merit-shop.sql in Supabase first.'
+  : /(hero|live|sw_gm|sw_tiers|sw_merit|give_merit|set_live|reroll)\b.*(does not exist|schema cache)|Could not find.*(hero|live|sw_gm|sw_tiers|merit|reroll)/i.test(e?.message || '') ? 'Run sql/mytime-hero.sql in Supabase first.'
   : /does not exist|schema cache|Could not find/i.test(e?.message || '') ? NEEDS_SQL : (e?.message || 'Something went wrong.'));
 const cap = s => String(s || '').replace(/\b\w/g, c => c.toUpperCase());
 
@@ -543,7 +545,7 @@ async function viewTranscript(uid) {
       <h4 class="tr-h">Suits</h4>
       ${list(s.suits || [], '', 3)}
       ${me.is_admin && s.gm_notes ? `<h4 class="tr-h">GM notes <small>(only you see these)</small></h4><div class="tr-note">${paras(s.gm_notes)}</div>` : ''}`,
-    shop: shop ? shopHtml(uid, shop) : ''
+    shop: shop ? shopHtml(uid, shop, (merit || []).reduce((n, r) => n + r.amount, 0)) : ''
   };
 
   main.classList.add('mt-wide');
@@ -589,7 +591,7 @@ async function viewTranscript(uid) {
         if (error) throw error; return data;
       }, options: [b.dataset.rolltrait] })));
   $('#trPersonal')?.addEventListener('click', () => openPersonalEditor(uid, pv));
-  if (shop) wireShop(uid, s, shop);
+  if (shop) wireShop(uid, s, shop, (merit || []).reduce((n, r) => n + r.amount, 0));
   $$('[data-meritdel]', main).forEach(b => b.addEventListener('click', async () => {
     const r = merit.find(x => x.id === b.dataset.meritdel);
     if (!r || !confirm(`Remove "${r.reason}" (${r.amount > 0 ? '+' : ''}${r.amount} Merit)?`)) return;
@@ -712,18 +714,22 @@ async function loadShop(uid) {
   return { items, reqs: rq.data || [] };
 }
 
-function shopHtml(uid, shop) {
+const price = i => i.merit_cost != null ? (i.merit_cost ? `${i.merit_cost} Merit` : 'Free') : '';
+const heldMerit = shop => shop.reqs.filter(q => q.status === 'requested').reduce((n, q) => n + (q.merit_cost || 0), 0);
+
+function shopHtml(uid, shop, total) {
   if (shop.missing) return me.is_admin
     ? '<p class="tr-empty">Run sql/mytime-judge-shop.sql in Supabase to open the shop.</p>'
     : '<p class="tr-empty">The shop isn\'t open yet.</p>';
   const own = uid === me.id;
   const waiting = new Set(shop.reqs.filter(q => q.status === 'requested').map(q => q.item_id));
+  const held = heldMerit(shop), free = total - held;
   const item = i => `
     <div class="tr-shop-item k-${esc(i.kind)} ${i.active ? '' : 'off'}">
       <div class="tr-shop-top">
         <span class="tr-shop-kind">${esc(SHOP_KIND[i.kind] || 'Upgrade')}</span>
         <strong>${esc(i.name)}</strong>
-        ${i.cost ? `<span class="tr-shop-cost">${esc(i.cost)}</span>` : ''}
+        ${price(i) || i.cost ? `<span class="tr-shop-cost">${esc([price(i), i.cost].filter(Boolean).join(' · '))}</span>` : ''}
       </div>
       ${i.description ? `<p>${esc(i.description)}</p>` : ''}
       <div class="tr-shop-acts">
@@ -731,27 +737,30 @@ function shopHtml(uid, shop) {
           <button type="button" data-shopedit="${esc(i.id)}">✎ Edit</button>
           <button type="button" data-shopdel="${esc(i.id)}">Remove</button>` : ''}
         ${own ? (waiting.has(i.id) ? '<span class="tr-shop-wait">Picked · waiting for the GM</span>'
+          : (i.merit_cost || 0) > free && !me.is_admin ? `<span class="tr-shop-wait">${i.merit_cost - free} more Merit needed</span>`
           : `<button type="button" class="tr-shop-pick" data-shoppick="${esc(i.id)}">Choose this</button>`) : ''}
       </div>
     </div>`;
   const STATUS = { requested: ['Waiting for the GM', ''], done: ['Added to the transcript', 'ok'], declined: ['Not this time', 'no'] };
   const pick = q => { const st = STATUS[q.status] || STATUS.requested; return `
     <tr class="tr-shop-req">
-      <th>${esc(q.item_name)}${q.choice ? `<small>${esc(q.choice)}</small>` : ''}</th>
+      <th>${esc(q.item_name)}${q.merit_cost ? ` <span class="tr-shop-cost">${q.merit_cost} Merit</span>` : ''}${q.choice ? `<small>${esc(q.choice)}</small>` : ''}</th>
       <td>${q.note ? `<span class="tr-shop-note">“${esc(q.note)}”</span>` : ''}${q.gm_note ? `<span class="tr-shop-gm">GM: ${esc(q.gm_note)}</span>` : ''}</td>
       <td class="tr-shop-st ${st[1]}">${st[0]}
         ${q.status === 'requested' && me.is_admin ? `<span class="tr-shop-decide">
-          <button type="button" data-shopdone="${esc(q.id)}">✓ Done</button>
+          <button type="button" data-shopdone="${esc(q.id)}">Review</button>
           <button type="button" data-shopno="${esc(q.id)}">Decline</button></span>` : ''}
+        ${q.status === 'done' && me.is_admin && (q.applied || q.merit_cost) ? `<button type="button" data-shopundo="${esc(q.id)}">Undo</button>` : ''}
         ${q.status === 'requested' && own && !me.is_admin ? `<button type="button" data-shopcancel="${esc(q.id)}">Take back</button>` : ''}
       </td>
     </tr>`; };
   return `
     <div class="tr-shop-head"><h4 class="tr-h">Shop</h4>
-      ${me.is_admin ? '<button type="button" class="tr-editlink" id="shopNew">＋ Offer an upgrade</button>' : ''}</div>
+      ${me.is_admin ? `<span>${shop.items.some(i => i.change) ? '' : '<button type="button" class="tr-editlink" id="shopStd">Add the standard list</button>'}<button type="button" class="tr-editlink" id="shopNew">＋ Offer an upgrade</button></span>` : ''}</div>
+    <p class="tr-merit-total tr-shop-bal"><b>${free}</b> Merit to spend${held ? ` <small>${held} more held for picks waiting on the GM</small>` : ''}</p>
     <p class="tr-shop-intro">${me.is_admin
-      ? `Upgrades on offer to ${esc(nameOf(uid))}. When they pick one, update the sheet (✎ Edit sheet above), then press ✓ Done.`
-      : 'Upgrades the GM is offering you. Pick one and the GM will add it to your transcript.'}</p>
+      ? `Upgrades on offer to ${esc(nameOf(uid))}. When they pick one, press Review to see what changes, then approve it.`
+      : 'Upgrades the GM is offering you. Pick one, and once the GM approves it your Merit is spent and your transcript updates.'}</p>
     <div class="tr-shop-list">${shop.items.map(item).join('') || '<p class="tr-empty">Nothing on offer right now.</p>'}</div>
     ${shop.reqs.length ? `<h4 class="tr-h">${own ? 'Your picks' : 'Their picks'}</h4>
       <table class="tr-table tr-shop-reqs">${shop.reqs.map(pick).join('')}</table>` : ''}`;
@@ -760,7 +769,7 @@ function shopHtml(uid, shop) {
 function mtModal(title, body, foot) {
   const root = $('#modalRoot');
   root.innerHTML = `
-    <div class="scrim"><div class="modal mt-modal" role="dialog" aria-modal="true">
+    <div class="scrim"><div class="modal mt-modal mt-pop" role="dialog" aria-modal="true">
       <div class="modal-head"><h3>${esc(title)}</h3><button class="icon-btn" data-x>✕</button></div>
       <div class="modal-body">${body}</div>
       <div class="modal-foot">${foot}</div>
@@ -770,9 +779,9 @@ function mtModal(title, body, foot) {
   return { root, close };
 }
 
-function wireShop(uid, s, shop) {
+function wireShop(uid, s, shop, total) {
   const again = () => viewTranscript(uid);
-  const fail = e => toast(/mt_shop/.test(e.message) ? 'Run sql/mytime-judge-shop.sql in Supabase first.' : sqlMsg(e), 'error');
+  const fail = e => toast(/mt_shop\w*["' ].*does not exist/.test(e.message) ? 'Run sql/mytime-judge-shop.sql in Supabase first.' : sqlMsg(e), 'error');
 
   // GM: offer / edit / remove.
   const editItem = (i = {}) => {
@@ -781,8 +790,14 @@ function wireShop(uid, s, shop) {
         <input type="text" id="shName" maxlength="120" value="${esc(i.name || '')}" placeholder="e.g. Raise a skill one die, Quick (edge)"></div>
       <div class="field"><label for="shKind">Kind</label>
         <select id="shKind">${Object.entries(SHOP_KIND).map(([k, l]) => `<option value="${k}" ${(i.kind || 'trait') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-      <div class="field"><label for="shCost">Cost <span class="muted">(optional)</span></label>
-        <input type="text" id="shCost" maxlength="80" value="${esc(i.cost || '')}" placeholder="e.g. 1 advance"></div>
+      <div class="se-two"><div class="field"><label for="shMerit">Price in Merit</label>
+        <input type="number" id="shMerit" min="0" max="1000" value="${esc(i.merit_cost ?? (i.id ? '' : 5))}"></div>
+      <div class="field"><label for="shCost">Anything else it needs</label>
+        <input type="text" id="shCost" maxlength="80" value="${esc(i.cost || '')}" placeholder="A story moment"></div></div>
+      <div class="field"><label for="shChange">What it does when you approve it</label>
+        <select id="shChange">${Object.entries(CHANGES).map(([k, l]) => `<option value="${k}" ${(i.change?.type || '') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+      <div class="field" id="shNameWrap"><label for="shTarget" id="shTargetL"></label><input type="text" id="shTarget" maxlength="120" value="${esc(i.change?.name || '')}"></div>
+      <div class="field" id="shEdgeWrap"><label for="shEdge">What the Edge does</label><input type="text" id="shEdge" maxlength="400" value="${esc(i.change?.desc || '')}"></div>
       <div class="field"><label for="shDesc">Details <span class="muted">(optional)</span></label>
         <textarea id="shDesc" rows="3">${esc(i.description || '')}</textarea></div>
       <div class="field"><label for="shFor">Offered to</label>
@@ -790,11 +805,20 @@ function wireShop(uid, s, shop) {
           <option value="${esc(uid)}" ${i.for_user === uid ? 'selected' : ''}>Only ${esc(nameOf(uid))}</option></select></div>
       <label class="check"><input type="checkbox" id="shOn" ${i.active === false ? '' : 'checked'}> <span>Show it in the shop</span></label>`,
       `<button class="btn btn-ghost" data-x>Cancel</button><button class="btn btn-primary" id="shSave">${i.id ? 'Save' : 'Offer it'}</button>`);
+    const showFields = () => {
+      const t = $('#shChange', root).value;
+      $('#shNameWrap', root).hidden = !['trait', 'edge'].includes(t); $('#shEdgeWrap', root).hidden = t !== 'edge';
+      $('#shTargetL', root).textContent = t === 'edge' ? 'Which Edge (blank lets them choose)' : 'Which trait';
+    };
+    $('#shChange', root).addEventListener('change', showFields); showFields();
     $('#shSave', root).addEventListener('click', async (e) => {
+      const t = $('#shChange', root).value, target = $('#shTarget', root).value.trim(), mc = $('#shMerit', root).value.trim();
+      if (t === 'trait' && !target) return toast('Say which trait goes up.', 'error');
+      const change = !t ? null : { type: t, ...(['trait', 'edge'].includes(t) && target ? { name: target } : {}), ...(t === 'edge' && $('#shEdge', root).value.trim() ? { desc: $('#shEdge', root).value.trim() } : {}) };
       const name = $('#shName', root).value.trim();
       if (!name) return toast('Give it a name.', 'error');
       e.currentTarget.disabled = true;
-      const row = { name, kind: $('#shKind', root).value, cost: $('#shCost', root).value.trim() || null,
+      const row = { name, kind: $('#shKind', root).value, merit_cost: mc === '' ? null : Math.max(0, Math.round(+mc)), change, cost: $('#shCost', root).value.trim() || null,
         description: $('#shDesc', root).value.trim() || null, for_user: $('#shFor', root).value || null, active: $('#shOn', root).checked };
       const { error } = i.id ? await supa.from('mt_shop_items').update(row).eq('id', i.id)
                              : await supa.from('mt_shop_items').insert(row);
@@ -803,6 +827,13 @@ function wireShop(uid, s, shop) {
     });
   };
   $('#shopNew')?.addEventListener('click', () => editItem());
+  $('#shopStd')?.addEventListener('click', async (e) => {
+    if (!confirm(`Add ${STANDARD_OFFERS.length} standard offers for everyone? You can edit or remove each one after.`)) return;
+    e.target.disabled = true;
+    const { error } = await supa.from('mt_shop_items').insert(STANDARD_OFFERS);
+    if (error) { e.target.disabled = false; return fail(error); }
+    toast('The standard list is in the shop.', 'ok'); again();
+  });
   $$('[data-shopedit]', main).forEach(b => b.addEventListener('click', () => editItem(shop.items.find(i => i.id === b.dataset.shopedit))));
   $$('[data-shopdel]', main).forEach(b => b.addEventListener('click', async () => {
     if (!confirm('Take this out of the shop? Picks already made stay listed.')) return;
@@ -814,31 +845,48 @@ function wireShop(uid, s, shop) {
   // Player: pick one.
   $$('[data-shoppick]', main).forEach(b => b.addEventListener('click', () => {
     const i = shop.items.find(x => x.id === b.dataset.shoppick);
-    const traitOpts = [
-      ...ATTRS.map(a => `${cap(a)} (${dieLabel(s.attributes?.[a]?.die || 4, s.attributes?.[a]?.mod || 0)})`),
-      ...(s.skills || []).map(k => `${k.name} (${dieLabel(k.die || 4, k.mod || 0)})`)
-    ];
+    const t = i.change?.type, skills = s.skills || [];
+    const die = x => dieLabel(x?.die || 4, x?.mod || 0);
+    const opt = (v, l) => `<option value="${esc(v)}">${esc(l)}</option>`;
+    const skillOpts = list => list.map(k => opt(k.name, `${k.name} (${die(k)})`)).join('');
+    const low = skills.filter(k => belowAttr(s, k));
+    const attrOpts = ATTRS.map(a => opt(cap(a), `${cap(a)} (${die(s.attributes?.[a])})`)).join('');
+    const known = new Set(skills.map(k => k.name.toLowerCase()));
+    const field = (id, label, inner) => `<div class="field"><label for="${id}">${label}</label>${inner}</div>`;
+    const ask = {
+      skills: () => field('spA', 'Which skill goes up?', `<select id="spA">${skillOpts(skills)}</select>`)
+        + `<div id="spBWrap">${field('spB', 'And a second one?', '<select id="spB"></select><small class="muted">You get a second skill when both are lower than their attribute.</small>')}</div>`,
+      attribute: () => field('spA', 'Which attribute goes up?', `<select id="spA">${attrOpts}</select>`),
+      new_skill: () => field('spA', 'Which skill?', `<input type="text" id="spA" list="spList" maxlength="60"><datalist id="spList">${Object.keys(SKILLS).filter(k => !known.has(k.toLowerCase())).map(k => opt(k, k)).join('')}</datalist>`),
+      edge: () => i.change.name ? '' : field('spA', 'Which Edge?', '<input type="text" id="spA" maxlength="120">'),
+      training: () => field('spA', 'Where does the Level go?', `<select id="spA"><option value="">Save it for later</option>${(s.power?.abilities || []).map(a => opt(a.name, `${a.name} (Level ${String(a.level || 0).replace(/\D/g, '') || 0})`)).join('')}</select>`),
+      trait: () => ''
+    }[t] || (() => i.kind === 'trait'
+      ? field('spA', 'Which one goes up?', `<select id="spA">${attrOpts}${skillOpts(skills)}</select>`)
+      : field('spA', 'Your choice <span class="muted">(if the offer lets you choose)</span>', '<input type="text" id="spA" maxlength="120">'));
     const { root, close } = mtModal(i.name, `
       ${i.description ? `<p class="muted small">${esc(i.description)}</p>` : ''}
-      ${i.kind === 'trait' ? `
-        <div class="field"><label for="spWhich">Which one goes up?</label>
-          <select id="spWhich">${traitOpts.map(o => `<option>${esc(o)}</option>`).join('')}<option value="__other">A new skill / something else…</option></select></div>
-        <div class="field" id="spOtherWrap" hidden><label for="spOther">Which?</label><input type="text" id="spOther" maxlength="120"></div>`
-      : `<div class="field"><label for="spOther">Your choice <span class="muted">(if the offer lets you choose)</span></label>
-          <input type="text" id="spOther" maxlength="120" placeholder="${i.kind === 'edge' ? 'e.g. which edge' : ''}"></div>`}
+      ${i.merit_cost ? `<p class="tr-shop-price">Costs <b>${i.merit_cost} Merit</b>. You'd have ${total - heldMerit(shop) - i.merit_cost} left. It's only spent if the GM approves.</p>` : ''}
+      ${ask()}
       <div class="field"><label for="spNote">Anything the GM should know? <span class="muted">(optional)</span></label>
         <textarea id="spNote" rows="2" maxlength="500"></textarea></div>`,
       `<button class="btn btn-ghost" data-x>Cancel</button><button class="btn btn-primary" id="spGo">Choose</button>`);
-    $('#spWhich', root)?.addEventListener('change', (e) => { $('#spOtherWrap', root).hidden = e.target.value !== '__other'; });
+    if (t === 'skills') {
+      const second = () => {
+        const a = $('#spA', root).value, others = low.filter(k => k.name !== a);
+        $('#spBWrap', root).hidden = !(low.some(k => k.name === a) && others.length);
+        $('#spB', root).innerHTML = '<option value="">Just the one</option>' + skillOpts(others);
+      };
+      $('#spA', root).addEventListener('change', second); second();
+    }
     $('#spGo', root).addEventListener('click', async (e) => {
-      const which = $('#spWhich', root)?.value;
-      const choice = which && which !== '__other' ? which : ($('#spOther', root)?.value.trim() || null);
-      if (i.kind === 'trait' && !choice) return toast('Say which one goes up.', 'error');
-      e.currentTarget.disabled = true;
+      const picks = [$('#spA', root)?.value, $('#spBWrap', root)?.hidden === false ? $('#spB', root).value : ''].map(x => (x || '').trim()).filter(Boolean);
+      if (!picks.length && ($('#spA', root) && (['new_skill', 'edge'].includes(t) || (!t && i.kind === 'trait')))) return toast('Say which one you want.', 'error');
+      const b = e.currentTarget; b.disabled = true;
       const { error } = await supa.from('mt_shop_requests').insert({
-        item_id: i.id, item_name: i.name, kind: i.kind, user_id: me.id, status: 'requested', choice, note: $('#spNote', root).value.trim() || null });
-      if (error) { e.currentTarget.disabled = false; return fail(error); }
-      close(); playSound('sent'); toast('Picked. The GM will add it to your transcript.', 'ok'); again();
+        item_id: i.id, item_name: i.name, kind: i.kind, user_id: me.id, status: 'requested', picks, note: $('#spNote', root).value.trim() || null });
+      if (error) { b.disabled = false; return fail(error); }
+      close(); playSound('sent'); toast('Picked. The GM will look at it.', 'ok'); again();
     });
   }));
   $$('[data-shopcancel]', main).forEach(b => b.addEventListener('click', async () => {
@@ -848,24 +896,60 @@ function wireShop(uid, s, shop) {
     again();
   }));
 
-  // GM: done / decline, with an optional word to the player.
-  const decide = (id, status) => {
-    const q = shop.reqs.find(x => x.id === id);
-    const { root, close } = mtModal(status === 'done' ? `Done: ${q.item_name}` : `Decline: ${q.item_name}`, `
-      ${status === 'done' ? `<p class="muted small">Make sure the sheet is updated first (✎ Edit sheet). ${esc(nameOf(uid))} gets told it's been added.</p>` : ''}
-      <div class="field"><label for="dNote">Note to ${esc(nameOf(uid))} <span class="muted">(optional)</span></label>
-        <textarea id="dNote" rows="2" maxlength="500"></textarea></div>`,
-      `<button class="btn btn-ghost" data-x>Cancel</button><button class="btn ${status === 'done' ? 'btn-primary' : 'btn-danger'}" id="dGo">${status === 'done' ? '✓ Mark done' : 'Decline'}</button>`);
+  // GM: see what an approval would do, then approve or decline.
+  const review = q => {
+    const before = checkOf(s)?.warnings || [];
+    const plan = previewChange(s, q.change, q.picks || []);
+    const fresh = q.change ? (checkOf(plan.sheet)?.warnings || []).filter(w => !before.includes(w)) : [];
+    if (q.change?.type === 'attribute') {
+      const past = shop.reqs.filter(r => r.status === 'done' && r.change?.type === 'attribute' && r.id !== q.id);
+      if (past.length) fresh.push(`Already raised an attribute here (${past.map(r => r.choice).join(', ')}). The rule is once per Tier`);
+    }
+    const { root, close } = mtModal(`${q.item_name} · ${nameOf(uid)}`, `
+      ${q.choice ? `<p>Picked <b>${esc(q.choice)}</b></p>` : ''}${q.note ? `<p class="muted">“${esc(q.note)}”</p>` : ''}
+      ${q.change ? `<h5 class="mt-edit-h">What changes</h5><ul class="rv-list">${plan.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>`
+                 : '<p class="muted">This one doesn\'t change the sheet by itself. Edit the sheet before or after you approve it.</p>'}
+      ${fresh.length ? `<ul class="gm-warn">${fresh.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
+      <div class="field"><label for="rvCost">Price in Merit</label><input type="number" id="rvCost" min="0" value="${q.merit_cost || 0}">
+        <small class="muted" id="rvLeft"></small></div>
+      ${q.change ? '<label class="se-check"><input type="checkbox" id="rvApply" checked> Change the sheet for me</label>' : ''}
+      <div class="field rv-note"><label for="dNote">Note to ${esc(nameOf(uid))} <span class="muted">(optional)</span></label><textarea id="dNote" rows="2" maxlength="500"></textarea></div>`,
+      `<button class="btn btn-ghost" data-x>Cancel</button><button class="btn btn-primary" id="dGo">Approve</button>`);
+    const cost = () => Math.max(0, Math.round(+$('#rvCost', root).value || 0));
+    const left = () => { const n = total - cost(); $('#rvLeft', root).textContent = `They have ${total}. ${n < 0 ? `This would put them ${-n} below zero.` : `${n} left after this.`}`; $('#rvLeft', root).classList.toggle('warn', n < 0); };
+    $('#rvCost', root).addEventListener('input', left); left();
     $('#dGo', root).addEventListener('click', async (e) => {
-      e.currentTarget.disabled = true;
-      const { error } = await supa.from('mt_shop_requests').update({
-        status, gm_note: $('#dNote', root).value.trim() || null, decided_at: new Date().toISOString() }).eq('id', id);
-      if (error) { e.currentTarget.disabled = false; return fail(error); }
-      close(); toast('They\'ve been told.', 'ok'); again();
+      const b = e.currentTarget, force = total - cost() < 0;
+      if (force && !confirm(`${nameOf(uid)} doesn't have enough Merit. Approve anyway and go below zero?`)) return;
+      b.disabled = true;
+      const { error } = await supa.rpc('shop_approve', { p_request: q.id, p_cost: cost(), p_apply: $('#rvApply', root)?.checked ?? false, p_note: $('#dNote', root).value.trim() || null, p_force: force });
+      if (error) { b.disabled = false; return fail(error); }
+      close(); toast('Approved. They\'ve been told.', 'ok'); again();
     });
   };
-  $$('[data-shopdone]', main).forEach(b => b.addEventListener('click', () => decide(b.dataset.shopdone, 'done')));
-  $$('[data-shopno]', main).forEach(b => b.addEventListener('click', () => decide(b.dataset.shopno, 'declined')));
+  $$('[data-shopdone]', main).forEach(b => b.addEventListener('click', () => review(shop.reqs.find(x => x.id === b.dataset.shopdone))));
+  $$('[data-shopundo]', main).forEach(b => b.addEventListener('click', async () => {
+    const q = shop.reqs.find(x => x.id === b.dataset.shopundo);
+    if (!confirm(`Undo "${q.item_name}"? The Merit goes back, the sheet change is reversed, and the pick waits for you again.`)) return;
+    const { error } = await supa.rpc('shop_undo', { p_request: q.id });
+    if (error) return fail(error);
+    toast('Undone.', 'ok'); again();
+  }));
+  $$('[data-shopno]', main).forEach(b => b.addEventListener('click', () => {
+    const q = shop.reqs.find(x => x.id === b.dataset.shopno);
+    const { root, close } = mtModal(`Decline: ${q.item_name}`, `
+      <p class="muted small">No Merit is spent.</p>
+      <div class="field"><label for="dNote">Note to ${esc(nameOf(uid))} <span class="muted">(optional)</span></label>
+        <textarea id="dNote" rows="2" maxlength="500"></textarea></div>`,
+      `<button class="btn btn-ghost" data-x>Cancel</button><button class="btn btn-danger" id="dGo">Decline</button>`);
+    $('#dGo', root).addEventListener('click', async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      const { error } = await supa.from('mt_shop_requests').update({
+        status: 'declined', gm_note: $('#dNote', root).value.trim() || null, decided_at: new Date().toISOString() }).eq('id', q.id);
+      if (error) { b.disabled = false; return fail(error); }
+      close(); toast('They\'ve been told.', 'ok'); again();
+    });
+  }));
 }
 
 /** Social class, languages, secret — only the player and the GM see these. */

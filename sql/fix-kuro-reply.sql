@@ -14,7 +14,7 @@ declare
 begin
   select id into kuro from public.profiles where username ilike 'kuro%' limit 1;
   if (select count(*) from public.profiles where username ilike 'kuro%') > 1 then
-    raise exception 'More than one account starts with "kuro". Tell Claude the exact username.';
+    raise exception 'More than one account starts with "kuro". Put the exact username in this file and run it again.';
   end if;
   select id into kaori from public.profiles where username ilike 'kaori%' limit 1;
   if kuro is null or kaori is null then raise exception 'Couldn''t find Kuro or Kaori.'; end if;

@@ -432,7 +432,7 @@ body.mt-page::before, body.mt-page::after { display: none !important; }
 .se-trait > span { flex: 1; min-width: 0; font-size: 13.5px; }
 .se-bonus { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font: 700 14px var(--font-ui); }
 .se-inline { margin-left: auto; font: 600 11px var(--font-ui); text-transform: none; letter-spacing: 0; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; }
-.mt-modal input[type=number], .mt-pop input[type=number] { min-height: 34px; padding: 5px 8px; text-align: center; font: 700 15px var(--font-ui); font-variant-numeric: tabular-nums; }
+body.mt-page .modal input[type=number] { min-height: 34px; padding: 5px 8px; text-align: center; font: 700 15px var(--font-ui); font-variant-numeric: tabular-nums; }
 .mt-modal input[type=number]:disabled, .mt-modal input:disabled, .mt-modal textarea:disabled, .mt-modal select:disabled { opacity: .5; }
 .se-bonus input { width: 50px; } .se-inline input { width: 62px; } .se-lv input { width: 58px; }
 .se-tabs { display: flex; gap: 6px; padding: 10px 18px; flex-wrap: wrap; border-bottom: 1px solid rgba(255,255,255,.08); }
@@ -572,6 +572,12 @@ textarea.ft-rep-text { padding: 9px 11px; border-radius: 10px; border: 1px solid
 /* ---------- Transcript: shop ---------- */
 .tr-shop-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .tr-shop-intro { font: 400 12.5px Arial; color: #4b4237; margin: 0 0 10px; max-width: 620px; }
+.tr-shop-bal { margin: 0 0 12px; }
+.tr-shop-price b { color: #ffcf8a; }
+.rv-list { margin: 0 0 8px; padding-left: 18px; line-height: 1.6; font-weight: 600; }
+.rv-note { margin-top: 14px; }
+#rvLeft.warn { color: #ffb066; }
+.mt-modal [hidden], .modal .field[hidden] { display: none; }
 .tr-shop-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
 .tr-shop-item { background: #fffdf7; border: 1px solid #111; border-radius: 4px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;
   border-top: 5px solid #b341e0; }
