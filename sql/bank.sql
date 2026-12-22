@@ -83,6 +83,10 @@ create table if not exists public.bank_orders (
   delivered_at timestamptz,
   created_at   timestamptz not null default now()
 );
+-- title: what the history calls it. set_to: make the balance exactly this
+-- much; the amount is worked out when the order goes to the server.
+alter table public.bank_orders add column if not exists title  text check (char_length(title) <= 80);
+alter table public.bank_orders add column if not exists set_to numeric(20,2) check (set_to >= 0);
 create index if not exists bank_orders_waiting
   on public.bank_orders (account_id) where status = 'waiting';
 
@@ -128,7 +132,7 @@ $$;
 create or replace function public.bank_held(acc uuid)
 returns numeric language sql stable security definer set search_path = public as $$
   select coalesce(-sum(amount), 0) from public.bank_orders
-   where account_id = acc and status = 'waiting' and amount < 0
+   where account_id = acc and status = 'waiting' and amount < 0 and set_to is null
      and (public.bank_owns(acc) or public.is_admin());
 $$;
 
@@ -550,6 +554,12 @@ begin
     update public.bank_orders set status = case when good then 'done' else 'failed' end
      where id = o.id;
 
+    if o.set_to is not null and not good then
+      -- the balance moved in between, so work it out again next time
+      update public.bank_orders set status = 'waiting', delivered_at = null where id = o.id;
+      continue;
+    end if;
+
     if o.transfer_id is null then
       if not good and to_regprocedure(
            'public.push_notification(uuid,text,text,text,text,text,uuid,text)') is not null then
@@ -563,12 +573,13 @@ begin
         insert into public.bank_entries
           (account_id, source_id, amount, balance_after, kind, title, memo, story_at)
         values (o.account_id, o.id, o.amount, after, 'admin',
-                case when o.amount > 0 then 'Bank credit' else 'Bank charge' end,
+                coalesce(o.title, case when o.amount > 0 then 'Bank credit' else 'Bank charge' end),
                 o.memo, public.bank_now())
         on conflict (account_id, source_id) do nothing;
         perform public.bank_notify(o.account_id,
-          case when o.amount > 0 then 'Bank credit' else 'Bank charge' end,
-          to_char(abs(o.amount), 'FM999999999999999990.00'), o.id);
+          coalesce(o.title, case when o.amount > 0 then 'Bank credit' else 'Bank charge' end),
+          case when o.set_to is not null then 'Your balance is now ' || to_char(o.set_to, 'FM999999999999999990.00')
+               else to_char(abs(o.amount), 'FM999999999999999990.00') end, o.id);
       end if;
       continue;
     end if;
@@ -618,6 +629,27 @@ begin
       set mc_name = excluded.mc_name, balance = excluded.balance, balance_at = now();
   end loop;
 
+  -- Balances being set to an exact amount. Older orders for that account go
+  -- first and newer ones wait, so nothing lands on the wrong side of it.
+  for o in
+    select ord.* from public.bank_orders ord
+      join public.bank_accounts a on a.id = ord.account_id
+     where a.server_id = sid and ord.status = 'waiting' and ord.set_to is not null
+       and a.mc_uuid in (select (x->>'uuid')::uuid from jsonb_array_elements(p_players) x
+                          where coalesce((x->>'online')::boolean, true))
+       and not exists (select 1 from public.bank_orders old
+                        where old.account_id = ord.account_id and old.status = 'waiting'
+                          and (old.created_at, old.id) < (ord.created_at, ord.id))
+       for update of ord
+  loop
+    select balance into after from public.bank_accounts where id = o.account_id;
+    if after = o.set_to then
+      update public.bank_orders set status = 'done', delivered_at = now() where id = o.id;
+    else
+      update public.bank_orders set amount = o.set_to - after where id = o.id;
+    end if;
+  end loop;
+
   -- work for whoever is online
   with due as (
     update public.bank_orders ord set delivered_at = now()
@@ -625,6 +657,10 @@ begin
      where a.id = ord.account_id and a.server_id = sid and ord.status = 'waiting'
        and a.mc_uuid in (select (x->>'uuid')::uuid from jsonb_array_elements(p_players) x
                           where coalesce((x->>'online')::boolean, true))
+       and not exists (select 1 from public.bank_orders old
+                        where old.account_id = ord.account_id and old.status = 'waiting'
+                          and (old.created_at, old.id) < (ord.created_at, ord.id)
+                          and (old.set_to is not null or ord.set_to is not null))
     returning ord.id, a.mc_uuid, ord.amount, ord.created_at)
   select coalesce(jsonb_agg(jsonb_build_object(
            'id', id, 'uuid', mc_uuid, 'amount', amount) order by created_at), '[]')
