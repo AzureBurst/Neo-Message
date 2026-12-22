@@ -4,14 +4,15 @@
 //  Players see their balance and history and can send money. The GM
 //  links Minecraft servers, ties characters to accounts, edits history
 //  and adds or removes money. The server applies changes when it is
-//  online and the player is in game. See sql/bank.sql.
+//  online and the player is in game. See sql/bank.sql, and
+//  sql/bank-payday.sql for allowances, payday and resets.
 // =====================================================================
 
 import {
   supa, requireProfile, ungate, mountCarrier, setClockSource, startPresence,
   esc, toast, icStamp, icAt, $, $$
 } from './supa.js';
-import { loadClock, storyNow } from './clock.js';
+import { loadClock, storyNow, onClockChange } from './clock.js';
 import { mountShade } from './shade.js';
 import { playSound } from './sfx.js';
 
@@ -204,11 +205,11 @@ function pendingHtml(d, { gm }) {
       rows.push(`
         <div class="bk-row">
           <div class="bk-row-main">
-            <b>${o.amount > 0 ? 'Adding money' : 'Removing money'}</b>
+            <b>${o.set_to != null ? 'Setting the balance' : esc(o.title || (o.amount > 0 ? 'Adding money' : 'Removing money'))}</b>
             <span>${esc(o.memo || '')} ${o.delivered_at ? 'The server is processing it.' : 'Applies when they are next in game.'}</span>
           </div>
           <div class="bk-row-side">
-            <b>${signed(o.amount)}</b>
+            <b>${o.set_to != null ? money(o.set_to) : signed(o.amount)}</b>
             ${o.delivered_at ? '' : `<button class="bk-link" data-cancel-adjust="${esc(o.id)}">Cancel</button>`}
           </div>
         </div>`);
@@ -269,7 +270,7 @@ async function viewMine() {
   const a = mine.find(x => x.id === view.accountId) || mine[0];
   view.accountId = a.id;
   const d = await accountData(a);
-  const held = d.orders.reduce((n, o) => n + Math.max(0, -o.amount), 0);
+  const held = d.orders.reduce((n, o) => n + (o.set_to == null ? Math.max(0, -o.amount) : 0), 0);
   return {
     html: `
       ${mine.length > 1 ? `<div class="bk-switch">${mine.map(x => `
@@ -371,7 +372,7 @@ async function viewAccount() {
   const a = db.accounts.find(x => x.id === view.accountId);
   if (!a) { view = { name: 'accounts' }; return viewAccounts(); }
   const d = await accountData(a);
-  const held = d.orders.reduce((n, o) => n + Math.max(0, -o.amount), 0);
+  const held = d.orders.reduce((n, o) => n + (o.set_to == null ? Math.max(0, -o.amount) : 0), 0);
   return {
     html: `
       <button class="bk-link bk-back" id="bkBack">‹ All accounts</button>
@@ -459,6 +460,276 @@ function openRecord(a, entry) {
 }
 
 /* ------------------------------------------------------------------ */
+/*  GM: allowances, payday and resets                                 */
+/* ------------------------------------------------------------------ */
+
+const LEVELS = [['struggling', 'Struggling'], ['average', 'Average'], ['comfortable', 'Comfortable'],
+  ['wealthy', 'Wealthy'], ['custom', 'Custom']];
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+// a plain story date such as 2161-10-09, read as that day wherever the GM is
+const storyDay = iso => new Date(`${iso}T12:00:00`)
+  .toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+const people = n => `${n} ${n === 1 ? 'person' : 'people'}`;
+const weeksText = n => `${n} ${n === 1 ? 'week' : 'weeks'}`;
+const weekly = (al, st) => !al ? 0
+  : Number(al.level === 'custom' ? al.amount : st.levels[al.level]) || 0;
+
+// What the GM has picked for this payday, so a repaint doesn't lose it.
+const freshPay = was => ({ off: new Set(), typed: new Map(), weeks: null, was });
+let pay = freshPay(null);
+
+async function payStatus() {
+  const { data, error } = await supa.rpc('bank_pay_status');
+  if (!error) return data;
+  if (/does not exist|schema cache|could not find/i.test(error.message)) return null;
+  throw new Error(error.message);
+}
+
+function paintDue(st) {
+  const dot = $('#bkDue');
+  if (!dot) return;
+  dot.hidden = !(st?.due > 0);
+  dot.textContent = st?.due > 0 ? st.due : '';
+}
+
+async function viewPayday() {
+  const st = await payStatus();
+  paintDue(st);
+  if (!st) return { html: '<div class="bk-empty">Payday is not set up yet. Run the newest sql/bank.sql, then sql/bank-payday.sql, in Supabase.</div>' };
+  const [al, pd, rs] = await Promise.all([
+    supa.from('bank_allowances').select('*'),
+    supa.from('bank_paydays').select('*').order('created_at', { ascending: false }).limit(12),
+    supa.from('bank_resets').select('*').order('created_at', { ascending: false }).limit(1)
+  ]);
+  const allow = new Map((check(al) || []).map(x => [x.account_id, x]));
+  const paydays = check(pd) || [];
+  const reset = (check(rs) || [])[0];
+  const left = reset && !reset.undone_at
+    ? (check(await supa.from('bank_orders').select('id').eq('batch_id', reset.id).eq('status', 'waiting')) || []).length : 0;
+
+  const linked = db.accounts.filter(a => serverOf(a)?.linked);
+  const many = new Set(linked.map(a => a.server_id)).size > 1;
+  const label = a => esc(ownerName(a) || a.mc_name) + (ownerName(a) ? ` <i>${esc(a.mc_name)}</i>` : '')
+    + (many ? ` <i>${esc(serverOf(a).name)}</i>` : '');
+  const paid = linked.filter(a => weekly(allow.get(a.id), st) > 0);
+  const unset = linked.filter(a => !allow.has(a.id) && a.profile_id);
+
+  if (pay.was !== st.paid_through) pay = freshPay(st.paid_through);
+  const weeks = pay.weeks ?? Math.min(st.due, st.max_weeks);
+
+  const top = st.paid_through == null ? `
+      <section class="bk-pay">
+        <h2>Start paydays</h2>
+        <p>Paydays follow your story clock. It's ${esc(storyDay(st.today))} in the story, and payday is every ${WEEKDAYS[st.weekday]}.</p>
+        <p>Set everyone's allowance below first. You choose who gets paid each time.</p>
+        <div class="bk-actions">
+          <button class="btn" data-start="0">First payday is ${esc(storyDay(st.next_due))}</button>
+          <button class="btn btn-ghost" data-start="1">${st.last_due === st.today ? 'Today is payday' : `Include ${esc(storyDay(st.last_due))}`}</button>
+        </div>
+      </section>`
+    : st.due < 1 ? `
+      <section class="bk-pay">
+        <h2>No payday due</h2>
+        <p>It's ${esc(storyDay(st.today))} in the story. ${st.last_due < st.paid_through
+          ? `Everyone is paid up to ${esc(storyDay(st.paid_through))}.`
+          : `The next payday is ${esc(storyDay(st.next_due))}.`}</p>
+      </section>`
+    : `
+      <section class="bk-pay is-due">
+        <h2>Payday</h2>
+        <p>${st.due === 1 ? `${esc(storyDay(st.last_due))} was payday.`
+          : `${st.due} paydays have gone by, up to ${esc(storyDay(st.last_due))}.`}</p>
+        ${st.due > 1 ? `<div class="field bk-weeks"><label for="bkWeeks">How many to pay</label>
+          <select id="bkWeeks">${Array.from({ length: st.due }, (_, i) => i + 1).map(n =>
+            `<option value="${n}" ${n === weeks ? 'selected' : ''}>${weeksText(n)}</option>`).join('')}</select></div>` : ''}
+        ${paid.length ? `<div class="bk-list bk-paylist">${paid.map(a => `
+          <label class="bk-row">
+            <input type="checkbox" data-pay="${esc(a.id)}" ${pay.off.has(a.id) ? '' : 'checked'}>
+            <span class="bk-row-main"><b>${label(a)}</b></span>
+            <span class="bk-dollar">$<input type="number" min="0.01" step="0.01" inputmode="decimal"
+              data-amount="${esc(a.id)}" aria-label="Amount for ${esc(ownerName(a) || a.mc_name)}"
+              value="${esc(pay.typed.get(a.id) ?? weekly(allow.get(a.id), st) * weeks)}"></span>
+          </label>`).join('')}</div>` : '<div class="bk-empty">Nobody has an allowance yet. Set them below.</div>'}
+        <div class="bk-actions">
+          <button class="btn" id="bkPay" ${paid.length ? '' : 'disabled'}>Pay everyone</button>
+          <button class="btn btn-ghost" id="bkSkip">Skip</button>
+        </div>
+      </section>`;
+
+  const newest = paydays.find(p => !p.undone_at);
+  return {
+    html: `
+      ${top}
+      <h2 class="bk-h">Weekly allowances</h2>
+      <p class="bk-note">Only you can see these.</p>
+      ${unset.length ? `<div class="bk-actions bk-tight"><button class="btn btn-ghost btn-sm" id="bkFill">Set ${people(unset.length)} without one to Average</button></div>` : ''}
+      ${linked.length ? `<div class="bk-list">${linked.map(a => {
+        const x = allow.get(a.id);
+        return `
+          <div class="bk-row bk-acc">
+            <span class="bk-row-main"><b>${label(a)}</b><span>${x ? `${money(weekly(x, st))} a week` : 'No allowance'}</span></span>
+            <select data-level="${esc(a.id)}" aria-label="Allowance for ${esc(ownerName(a) || a.mc_name)}">
+              <option value="">None</option>
+              ${LEVELS.map(([k, name]) => `<option value="${k}" ${x?.level === k ? 'selected' : ''}>${name}${k === 'custom' ? '…' : ` (${money(st.levels[k]).replace('.00', '')})`}</option>`).join('')}
+            </select>
+          </div>`;
+      }).join('')}</div>` : '<div class="bk-empty">Players show up here after they join a linked server.</div>'}
+      <div class="bk-actions"><button class="btn btn-ghost btn-sm" id="bkRules">Change amounts and payday</button></div>
+
+      ${paydays.length ? `<h2 class="bk-h">Past paydays</h2><div class="bk-list">${paydays.map(p => `
+        <div class="bk-row ${p.undone_at ? 'is-undone' : ''}">
+          <div class="bk-row-main"><b>${esc(storyDay(p.paid_through))}</b>
+            <span>${p.undone_at ? 'Undone' : p.weeks ? `${people(p.people)}, ${weeksText(p.weeks)}` : 'Skipped'}</span></div>
+          <div class="bk-row-side"><b>${p.weeks ? money(p.total) : ''}</b>
+            ${p === newest ? `<button class="bk-link" data-undo-pay="${esc(p.id)}">Undo</button>` : ''}</div>
+        </div>`).join('')}</div>` : ''}
+
+      <h2 class="bk-h">Reset balances</h2>
+      <p class="bk-note">Sets everyone you pick to the same amount. Money taken out as cash isn't touched, so ask players to deposit it first.</p>
+      ${reset && !reset.undone_at ? `<div class="bk-list"><div class="bk-row">
+        <div class="bk-row-main"><b>Reset to ${money(reset.amount)}</b>
+          <span>${ago(reset.created_at)}. ${left ? `${reset.people - left} of ${reset.people} done. The rest change when they next join.` : `All ${reset.people} done.`}</span></div>
+        <div class="bk-row-side"><button class="bk-link" data-undo-reset="${esc(reset.id)}">Undo</button></div>
+      </div></div>` : ''}
+      <div class="bk-actions"><button class="btn btn-danger" id="bkReset" ${linked.length ? '' : 'disabled'}>Reset balances</button></div>`,
+    wire(root) {
+      $$('[data-start]', root).forEach(b => b.addEventListener('click', async () => {
+        try { await rpc('bank_pay_start', { p_include_last: b.dataset.start === '1' }); toast('Paydays started', 'ok'); }
+        catch (err) { toast(err.message, 'error'); }
+        render();
+      }));
+      const total = () => {
+        const rows = $$('[data-pay]', root).filter(c => c.checked)
+          .map(c => ({ account_id: c.dataset.pay, amount: Number($(`[data-amount="${c.dataset.pay}"]`, root).value) }));
+        const btn = $('#bkPay', root);
+        if (btn) {
+          const sum = rows.reduce((n, r) => n + r.amount, 0);
+          btn.textContent = rows.length ? `Pay ${people(rows.length)} ${money(sum)}` : 'Pay everyone';
+          btn.disabled = !rows.length || rows.some(r => !(r.amount > 0));
+        }
+        return rows;
+      };
+      $$('[data-pay]', root).forEach(c => c.addEventListener('change', () => {
+        pay.off[c.checked ? 'delete' : 'add'](c.dataset.pay); total();
+      }));
+      $$('[data-amount]', root).forEach(i => i.addEventListener('input', () => {
+        pay.typed.set(i.dataset.amount, i.value); total();
+      }));
+      $('#bkWeeks', root)?.addEventListener('change', e => {
+        pay.weeks = Number(e.target.value);
+        pay.typed.clear();
+        $$('[data-amount]', root).forEach(i => { i.value = weekly(allow.get(i.dataset.amount), st) * pay.weeks; });
+        total(); e.target.blur();
+      });
+      total();
+      const run = async (n, items) => {
+        await rpc('bank_pay_run', { p_was: st.paid_through, p_weeks: n, p_items: items });
+        pay = freshPay(null);
+      };
+      $('#bkPay', root)?.addEventListener('click', () => {
+        const items = total(), sum = items.reduce((n, r) => n + r.amount, 0);
+        sheet({
+          title: 'Pay everyone', action: 'Pay',
+          body: `<p>${people(items.length)} will get ${money(sum)} in total. Anyone offline gets it when they next join.</p>`,
+          async submit() { await run(pay.weeks ?? Math.min(st.due, st.max_weeks), items); toast('Payday sent', 'ok'); }
+        });
+      });
+      $('#bkSkip', root)?.addEventListener('click', () =>
+        ask('Skip payday', st.due > 1 ? `Nobody is paid for these ${st.due} paydays.` : 'Nobody is paid this time.', 'Skip', () => run(0, [])));
+
+      $$('[data-level]', root).forEach(sel => sel.addEventListener('change', async () => {
+        const a = db.accounts.find(x => x.id === sel.dataset.level), was = allow.get(a.id);
+        sel.blur();
+        pay.typed.delete(a.id);
+        if (sel.value === 'custom') {
+          sel.value = was?.level || '';
+          sheet({
+            title: `Allowance for ${ownerName(a) || a.mc_name}`, action: 'Save',
+            body: `<div class="field"><label for="bkAmount">Amount a week</label>
+              <input id="bkAmount" type="number" min="0" step="0.01" inputmode="decimal" required value="${esc(weekly(was, st) || '')}"></div>`,
+            async submit(f) {
+              check(await supa.from('bank_allowances').upsert({ account_id: a.id, level: 'custom', amount: Number($('#bkAmount', f).value) }));
+            }
+          });
+          return;
+        }
+        try {
+          check(sel.value
+            ? await supa.from('bank_allowances').upsert({ account_id: a.id, level: sel.value, amount: null })
+            : await supa.from('bank_allowances').delete().eq('account_id', a.id));
+          toast('Saved', 'ok');
+        } catch (err) { toast(err.message, 'error'); }
+        render();
+      }));
+      $('#bkFill', root)?.addEventListener('click', async () => {
+        try {
+          check(await supa.from('bank_allowances').upsert(unset.map(a => ({ account_id: a.id, level: 'average', amount: null }))));
+          toast('Saved', 'ok');
+        } catch (err) { toast(err.message, 'error'); }
+        render();
+      });
+      $('#bkRules', root).addEventListener('click', () => openPayRules(st));
+      $$('[data-undo-pay]', root).forEach(b => b.addEventListener('click', () =>
+        ask('Undo payday', 'Money that already arrived is taken back. If someone has spent it, theirs stays and you get a notification.', 'Undo payday',
+          () => rpc('bank_pay_undo', { p_payday: b.dataset.undoPay }))));
+      $$('[data-undo-reset]', root).forEach(b => b.addEventListener('click', () =>
+        ask('Undo reset', 'Everyone gets back what the reset took, and loses what it gave. Anything earned or spent since then is kept.', 'Undo reset',
+          () => rpc('bank_reset_undo', { p_reset: b.dataset.undoReset }))));
+      $('#bkReset', root).addEventListener('click', () => openReset(st, linked, label));
+    }
+  };
+}
+
+function openPayRules(st) {
+  sheet({
+    title: 'Amounts and payday', action: 'Save',
+    body: `
+      ${LEVELS.filter(([k]) => k !== 'custom').map(([k, name]) => `
+        <div class="field"><label for="bkL_${k}">${name}, a week</label>
+          <input id="bkL_${k}" type="number" min="0" max="100000" step="0.01" inputmode="decimal" required value="${esc(st.levels[k])}"></div>`).join('')}
+      <div class="field"><label for="bkDay">Payday</label>
+        <select id="bkDay">${WEEKDAYS.map((d, i) => `<option value="${i}" ${i === st.weekday ? 'selected' : ''}>${d}</option>`).join('')}</select></div>
+      <div class="field"><label for="bkMax">After a time skip, suggest at most this many weeks</label>
+        <input id="bkMax" type="number" min="1" max="52" step="1" required value="${esc(st.max_weeks)}"></div>`,
+    async submit(f) {
+      const levels = {};
+      for (const [k] of LEVELS) if (k !== 'custom') levels[k] = Number($(`#bkL_${k}`, f).value);
+      check(await supa.from('bank_pay_settings').update({
+        levels, weekday: Number($('#bkDay', f).value), max_weeks: Number($('#bkMax', f).value)
+      }).eq('id', true));
+    }
+  });
+}
+
+function openReset(st, linked, label) {
+  const { form } = sheet({
+    title: 'Reset balances', action: 'Reset', danger: true,
+    body: `
+      <div class="field"><label for="bkAmount">New balance</label>
+        <input id="bkAmount" type="number" min="0" step="0.01" inputmode="decimal" required value="${esc(Number(st.start_amount))}"></div>
+      <div class="bk-list bk-paylist">${linked.map(a => `
+        <label class="bk-row">
+          <input type="checkbox" data-who="${esc(a.id)}" ${a.profile_id === me.id ? '' : 'checked'}>
+          <span class="bk-row-main"><b>${label(a)}</b></span>
+          <span class="bk-row-side"><span>${money(a.balance)}</span></span>
+        </label>`).join('')}</div>
+      <p class="muted">Transfers and payments that haven't gone through yet are cancelled. Offline players change when they next join. You can undo this.</p>
+      <div class="field"><label for="bkSure">Type RESET to confirm</label>
+        <input id="bkSure" type="text" autocomplete="off" required></div>`,
+    async submit(f) {
+      const who = $$('[data-who]', f).filter(c => c.checked).map(c => c.dataset.who);
+      const amount = Number($('#bkAmount', f).value);
+      if (!who.length) throw new Error('Pick at least one person.');
+      if ($('#bkSure', f).value.trim().toUpperCase() !== 'RESET') throw new Error('Type RESET to confirm.');
+      await rpc('bank_reset_run', { p_amount: amount, p_accounts: who });
+      await supa.from('bank_pay_settings').update({ start_amount: amount }).eq('id', true);
+      toast('Reset started', 'ok');
+    }
+  });
+  return form;
+}
+
+/* ------------------------------------------------------------------ */
 /*  GM: servers                                                       */
 /* ------------------------------------------------------------------ */
 
@@ -530,6 +801,7 @@ async function render(fresh = false) {
     await loadBase();
     if (!me.is_admin) view = { name: 'mine', accountId: view.accountId };   // GM views are for the GM only
     const page = view.name === 'accounts' ? viewAccounts()
+      : view.name === 'payday' ? await viewPayday()
       : view.name === 'servers' ? viewServers()
       : view.name === 'account' ? await viewAccount()
       : await viewMine();
@@ -550,7 +822,7 @@ let pending = null;
 function refreshSoon() {
   clearTimeout(pending);
   pending = setTimeout(() => {
-    if ($('#modalRoot').children.length || document.activeElement?.matches('select')) return refreshSoon();
+    if ($('#modalRoot').children.length || document.activeElement?.matches('select, .bk-main input[type=number]')) return refreshSoon();
     render();
   }, 600);
 }
@@ -563,3 +835,7 @@ channel.subscribe();
 setInterval(refreshSoon, 60_000);       // keeps "online" and "synced" honest
 
 render(true);
+if (me.is_admin) {
+  payStatus().then(paintDue, () => {});
+  onClockChange(() => { payStatus().then(paintDue, () => {}); refreshSoon(); });
+}

@@ -558,3 +558,23 @@ picture folder (`web_media`).
   you, until you switch them to **Live**.
 - Page text takes the usual marks plus `{{red|words}}` (also orange, teal,
   lime, pink, navy…), `==highlight==` and `[[boxed words]]`.
+
+## Bank: allowances, payday and resets
+
+Run the newest `sql/bank.sql`, then `sql/bank-payday.sql`. Both are safe to
+run again.
+
+- **The Payday tab** in the bank is for the GM only. Give each character a
+  weekly allowance: Struggling, Average, Comfortable, Wealthy or your own
+  amount. Players can't see each other's, or the list.
+- **Paydays follow the story clock,** every Friday unless you change it. The
+  tab shows a number when one is due. You can change or leave out anyone, then
+  press Pay. Nothing is ever paid by itself.
+- **After a time skip** it says how many paydays went by, and you pick how many
+  to pay. Moving the clock back never pays a week twice.
+- **Offline players** get their money when they next join.
+- **Reset balances** sets everyone you pick to one amount. It works with the
+  NeoPhone version you already have. Cash that was taken out of an ATM isn't
+  touched, so ask players to deposit it first.
+- **Undo** works on the newest payday and the newest reset. If someone has
+  already spent the money, theirs stays and you get a notification.

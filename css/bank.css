@@ -98,8 +98,29 @@ button.bk-row-main { border: 0; background: none; color: inherit; font: inherit;
 }
 .bk-code code { font: 700 15px var(--font-mono); color: var(--sent); user-select: all; }
 
+.bk-due {
+  display: inline-block; min-width: 18px; margin-left: 6px; padding: 1px 5px; border-radius: 9px;
+  background: var(--bank-d); color: #fff; font-size: 11px; line-height: 16px; text-align: center;
+}
+.bk-due[hidden], .bk-tabs[hidden] { display: none; }
+.bk-pay { background: #161616; border: 2px solid #333; border-radius: 16px; padding: 16px; margin-top: 6px; }
+.bk-pay.is-due { border-color: var(--bank); }
+.bk-pay h2 { margin: 0 0 6px; font-size: 19px; }
+.bk-pay p { margin: 0 0 8px; color: var(--muted); }
+.bk-pay .bk-actions { margin-bottom: 0; }
+.bk-weeks { max-width: 220px; }
+.bk-tight { margin: 0 0 10px; }
+.bk-row-main i { color: var(--muted); font-style: normal; font-weight: 500; font-size: 12.5px; margin-left: 4px; }
+.bk-paylist .bk-row { cursor: pointer; }
+.bk-paylist input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(--bank-d); }
+.bk-dollar { display: flex; align-items: center; gap: 4px; font-weight: 800; }
+.bk-dollar input { width: 92px; padding: 7px 8px; color: var(--text); text-align: right; font: 700 15px var(--font-ui); color-scheme: dark; }
+.bk-row.is-undone { opacity: .55; }
+.bk-page .modal .bk-paylist { max-height: 260px; overflow: auto; margin: 0 0 12px; }
+
 @media (max-width: 520px) {
-  .bk-tabs { width: 100%; margin-left: 0; }
+  .bk-tabs { width: 100%; margin-left: 0; flex-wrap: wrap; }
+  .bk-tab { white-space: nowrap; }
   .bk-acc { flex-wrap: wrap; }
   .bk-acc .bk-row-main { flex-basis: 100%; }
   .bk-acc select { flex: 1; max-width: none; }
