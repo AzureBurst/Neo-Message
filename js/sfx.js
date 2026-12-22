@@ -12,6 +12,9 @@
 //    open      an app opens                     (quick upward sweep)
 //    notify    a notification lands             (gentle two-note bell)
 //
+//  Inside the phone in Minecraft, 'notify' stays quiet: the phone itself
+//  dings or buzzes, and the player's Ring, Vibrate or Silent decides.
+//
 //  Everything respects the mute toggle, and browsers only allow audio
 //  after the first interaction — which has always happened by the time
 //  any of these fire.
@@ -82,8 +85,12 @@ function synth(spec) {
   }
 }
 
+/* True inside the phone in Minecraft (the same flag supa.js reads). */
+const inGame = (() => { try { return sessionStorage.getItem('neo.ingame') === '1'; } catch { return false; } })();
+
 export function playSound(name) {
   if (isMuted()) return;
+  if (inGame && name === 'notify') return;
   const spec = PALETTE[name];
   if (!spec) return;
   try {

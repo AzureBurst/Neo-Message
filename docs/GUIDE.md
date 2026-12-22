@@ -559,6 +559,22 @@ picture folder (`web_media`).
 - Page text takes the usual marks plus `{{red|words}}` (also orange, teal,
   lime, pink, navy…), `==highlight==` and `[[boxed words]]`.
 
+## Phone notifications in Minecraft
+
+Run `sql/phone-notifications.sql` once, after `sql/bank.sql`. It's safe to run
+again.
+
+- **A linked player's phone in Minecraft** dings or buzzes when a message,
+  mail, like, bank payment or any other notification arrives. Players pick
+  Ring, Vibrate or Silent on the phone.
+- **It shows the app and who it's from,** never what the message says, so
+  nothing private shows on a stream or a screenshot.
+- **It uses the bank's link.** Only players linked to the bank on that server
+  get them, and only while the server is linked. It can take as long as a
+  bank sync, about 15 seconds.
+- **Inside the phone, the site's own notification sound stays quiet,** so a
+  message never dings twice.
+
 ## Bank: allowances, payday and resets
 
 Run the newest `sql/bank.sql`, then `sql/bank-payday.sql`. Both are safe to
