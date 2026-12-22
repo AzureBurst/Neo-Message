@@ -390,6 +390,9 @@ body.mt-page::before, body.mt-page::after { display: none !important; }
 /* GM hub */
 .gm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
 .gm-queue, .gm-players, .gm-log { grid-column: 1 / -1; }
+.gm-neo .gm-mini > span:nth-child(2) { flex: 1; color: var(--mt-mute); }
+.gm-sub .neo-pick { justify-content: flex-start; margin-top: 8px; }
+.neo-code { padding: 14px; border-radius: 12px; background: #121212; color: #fff; font: 700 17px var(--font-mono); text-align: center; user-select: all; overflow-wrap: anywhere; }
 .gm-week { display: flex; align-items: center; gap: 14px; margin: 8px 0; }
 .gm-week div { display: flex; flex-direction: column; align-items: center; min-width: 90px; }
 .gm-week b { font: 800 22px var(--font-ui); }

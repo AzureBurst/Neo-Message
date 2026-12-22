@@ -408,6 +408,20 @@ Run `sql/mytime-merit-shop.sql` (after `mytime-hero.sql`).
   and updates the sheet together.
 - **Undo** on an approved pick gives the Merit back and reverses the change.
 
+## MyTime: the NeoRoll sync
+
+Run `sql/neoroll-sync.sql` (after `bank.sql` and `mytime-hero.sql`).
+
+- **Link it:** MyTime -> GM -> Minecraft -> Link NeoRoll, then type the
+  `/nsync register` command it shows in game. Players come from the Bank app's
+  links, so nobody links twice.
+- **Who owns what:** the website owns the build. Minecraft owns Wounds,
+  Fatigue, trackers and Overdrive. If you change one of those here, your change
+  wins and goes to Minecraft. Merit adds up from both.
+- **Changed in both places:** if a trait was edited here and in game, nothing
+  is overwritten. It waits on the GM page for you to pick one.
+- The sync hands Tier to the Minecraft server and never to a player.
+
 ## GM Desk
 
 Run `sql/gm-tools.sql`. The ☑ button in Messages (or **GM Desk** on the
